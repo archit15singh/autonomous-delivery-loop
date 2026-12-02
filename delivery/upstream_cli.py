@@ -17,6 +17,7 @@ from .upstream import replay
 from .upstream_actions import ActionLedger
 from .github import LOOKUP_ERRORS, PR_URL, gh_json
 from .upstream_learning import learn
+from .upstream_queue import refresh_queue
 from .upstream_ci import attach_local_replay, inspect_prs
 from .upstream_merge import merge_precedents
 from .upstream_pr import prepare
@@ -89,6 +90,21 @@ def register(commands):
     learning.add_argument("--days", type=int, default=30)
     learning.add_argument("--holds", type=Path, required=True)
     learning.add_argument("--output", type=Path, default=Path("-"))
+
+    queue = commands.add_parser("upstream-queue", help="reconcile active and parked upstream PRs")
+    queue.set_defaults(upstream_handler=queue_command)
+    for name in ("board", "roster", "priorities", "learning", "holds", "output"):
+        queue.add_argument("--" + name, type=Path, required=True)
+    queue.add_argument("--hold-pr", action="append", default=[])
+
+
+def queue_command(args, parser):
+    try:
+        report = refresh_queue(args)
+    except LOOKUP_ERRORS as exc:
+        parser.error(str(exc))
+    print(f"Observed {len(report['pull_requests'])} PRs, {len(report['changes'])} changed")
+    return 0
 
 
 def learning_command(args, parser):

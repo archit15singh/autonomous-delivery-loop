@@ -156,3 +156,20 @@ updated closed PRs is a lower bound when the page does not cover the full
 window. A nonzero exit identifies missing evidence or incomplete discovery.
 Use a clean, successful scan to prioritize existing in-scope work, and check
 contribution policy and current reviewer context before acting.
+
+## Reconcile the portfolio queue
+
+Refresh the frozen roster with `upstream-ci --review` and pass the resulting
+board to `upstream-queue` along with the roster, repository priority TSV,
+merged learning report, and engagement holds. Pass each individual scope hold
+as `--hold-pr URL`. The command uses repository career and technical-depth
+ratings, GitHub stars, and recent reviewed merges. ROI breaks score ties.
+Unrated repositories receive neutral career and depth ratings. The queue
+selects ten active PRs and up to twenty monitored backburner PRs. Remaining
+eligible PRs are archived locally with their disposition and retain their
+GitHub state. Held and terminal PRs occupy no slots.
+
+Refresh on each monitoring pass. A failed board read leaves the previous queue
+in place. The current queue and its change snapshots preserve source URLs,
+exact heads, observed check and review signals, and tier changes. Read complete
+PR discussions and relevant related PRs before making an upstream change.
