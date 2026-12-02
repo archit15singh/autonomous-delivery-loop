@@ -6,9 +6,13 @@ cd "$(dirname "$0")/.."
 python=${DELIVERY_PYTHON:-python3}
 board=$(mktemp "$state/.queue-board.XXXXXX")
 learning=$(mktemp "$state/.queue-learning.XXXXXX")
-trap 'rm -f "$board" "$learning"' EXIT
+roster=$(mktemp "$state/.queue-roster.XXXXXX")
+trap 'rm -f "$board" "$learning" "$roster"' EXIT
+cat "$state/merge-only-roster.txt" > "$roster"
+printf '\n' >> "$roster"
+"$python" -m delivery.upstream_next "$state" published >> "$roster"
 
-"$python" -m delivery upstream-ci --file "$state/merge-only-roster.txt" \
+"$python" -m delivery upstream-ci --file "$roster" \
     --review --output "$board"
 if "$python" - "$board" "$state" <<'PY'
 import json
@@ -40,8 +44,9 @@ if [ -f "$state/focus.json" ]; then
 else
     set --
 fi
-"$python" -m delivery upstream-queue "$@" --board "$board" --roster "$state/merge-only-roster.txt" \
+"$python" -m delivery upstream-queue "$@" --board "$board" --roster "$roster" \
     --priorities "$state/ranked-targets-20261122.tsv" --learning "$state/merged-learning.json" \
     --holds "$state/engagement-holds.json" --hold-pr https://github.com/nektos/act/pull/6265 \
     --output "$state/queue.json"
 mv "$board" "$state/queue-live-board.json"
+"$python" -m delivery.upstream_next "$state" refresh

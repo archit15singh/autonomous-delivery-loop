@@ -179,3 +179,32 @@ ISO 8601 `review_at` timestamp. The monitor uses `focus.json` in its state
 directory when present. Only eligible PRs in that set occupy active slots.
 Repositories can remain in focus with zero tracked PRs. On the review date
 the queue marks the review due and keeps the current focus pending a decision.
+
+### Run the upstream work loop
+
+**Goal.** Through the current focus review, advance existing PRs and open
+tested contributions across the configured focus repositories. Use maintainer
+and CI waits for new work. Preserve holds, track outcomes and next owners,
+and propose the next focus at the review.
+
+**Loop.** Refresh GitHub and select one contributor-owned step:
+
+```sh
+state="$PWD/.adl/upstream-ci"
+scripts/monitor-upstream-queue.sh "$state"
+python3 -m delivery.upstream_next "$state" next
+```
+
+The selector returns a JSON task, or `null` when no eligible task exists. It
+prioritizes actionable active PRs. When those are waiting, it advances the
+most mature eligible proposal before starting another. Pass `--allow-publish`
+only when the operator already has authorization to publish. The selector
+and scheduled refresh are read-only on GitHub.
+
+Before acting on an existing PR, verify its head, read the complete discussion
+and review threads, and check related PRs. For proposals, confirm the issue,
+upstream contribution rules and overlap, then implement and verify the change
+before publication. Use `python3 -m delivery.upstream_next "$state" record --help`
+to record evidence at each transition. The stages are candidate, qualified,
+implementation, verification, ready, and published. Record the published URL
+so the monitor picks it up on the next pass. Record the next owner and repeat.
