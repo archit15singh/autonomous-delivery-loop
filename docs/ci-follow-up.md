@@ -134,3 +134,77 @@ The ranker applies contribution eligibility first, then orders admitted issues
 by maintainer request, impact, repository fit and effort. Revalidate live
 GitHub state with the existing intake command before dispatch. Upstream merge
 remains a portfolio outcome. It supplies no score to this selection rule.
+
+## Learn from merged contributions
+
+Run the read-only feedback scan after a verified upstream merge batch or during a weekly portfolio review:
+
+```sh
+python3 -m delivery upstream-learn \
+  --holds .adl/upstream-ci/engagement-holds.json \
+  --output .adl/upstream-ci/merged-learning.json
+```
+
+The scan discovers merged PRs for the authenticated GitHub account and reports
+its own repositories and engagement holds as exclusions. The report ranks
+upstream targets by recent personal merges with a submitted human review,
+recent personal merges, historical reviewed merges, and observed repository
+merge activity. Each PR links back to GitHub and includes reviewer counts.
+Formal GitHub reviews are the frequency signal. General PR comments and bot
+reviews are outside that metric. Repository activity from the latest 100
+updated closed PRs is a lower bound when the page does not cover the full
+window. A nonzero exit identifies missing evidence or incomplete discovery.
+Use a clean, successful scan to prioritize existing in-scope work, and check
+contribution policy and current reviewer context before acting.
+
+## Reconcile the portfolio queue
+
+Refresh the frozen roster with `upstream-ci --review` and pass the resulting
+board to `upstream-queue` along with the roster, repository priority TSV,
+merged learning report, and engagement holds. Pass each individual scope hold
+as `--hold-pr URL`. The command uses repository career and technical-depth
+ratings, GitHub stars, and recent reviewed merges. ROI breaks score ties.
+Unrated repositories receive neutral career and depth ratings. The queue
+selects ten active PRs and up to twenty monitored backburner PRs. Remaining
+eligible PRs are archived locally with their disposition and retain their
+GitHub state. Held and terminal PRs occupy no slots.
+
+Refresh on each monitoring pass. A failed board read leaves the previous queue
+in place. The current queue and its change snapshots preserve source URLs,
+exact heads, observed check and review signals, and tier changes. Read complete
+PR discussions and relevant related PRs before making an upstream change.
+
+An optional `--focus` JSON file names an ordered set of repositories and an
+ISO 8601 `review_at` timestamp. The monitor uses `focus.json` in its state
+directory when present. Only eligible PRs in that set occupy active slots.
+Repositories can remain in focus with zero tracked PRs. On the review date
+the queue marks the review due and keeps the current focus pending a decision.
+
+### Run the upstream work loop
+
+**Goal.** Through the current focus review, advance existing PRs and open
+tested contributions across the configured focus repositories. Use maintainer
+and CI waits for new work. Preserve holds, track outcomes and next owners,
+and propose the next focus at the review.
+
+**Loop.** Refresh GitHub and select one contributor-owned step:
+
+```sh
+state="$PWD/.adl/upstream-ci"
+scripts/monitor-upstream-queue.sh "$state"
+python3 -m delivery.upstream_next "$state" next
+```
+
+The selector returns a JSON task, or `null` when no eligible task exists. It
+prioritizes actionable active PRs. When those are waiting, it advances the
+most mature eligible proposal before starting another. Pass `--allow-publish`
+only when the operator already has authorization to publish. The selector
+and scheduled refresh are read-only on GitHub.
+
+Before acting on an existing PR, verify its head, read the complete discussion
+and review threads, and check related PRs. For proposals, confirm the issue,
+upstream contribution rules and overlap, then implement and verify the change
+before publication. Use `python3 -m delivery.upstream_next "$state" record --help`
+to record evidence at each transition. The stages are candidate, qualified,
+implementation, verification, ready, and published. Record the published URL
+so the monitor picks it up on the next pass. Record the next owner and repeat.

@@ -1,0 +1,200 @@
+"""Project the tracked PR and proposal lifecycles into one next-step queue."""
+
+import argparse
+from datetime import datetime, timezone
+import fcntl
+import json
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
+
+from .github import PR_URL
+
+PROPOSAL = {
+    "candidate": "Identify a concrete issue and verify the need, contribution policy, and overlapping work.",
+    "qualified": "Confirm scope and prepare a minimal change.",
+    "implementation": "Implement the change and run focused tests.",
+    "verification": "Record passing tests and prepare the proposed PR.",
+    "ready": "Check publishing authorization and open the PR when authorized.",
+}
+TRANSITIONS = {
+    "candidate": {"qualified", "dropped"},
+    "qualified": {"candidate", "implementation", "dropped"},
+    "implementation": {"qualified", "verification", "dropped"},
+    "verification": {"implementation", "ready", "dropped"},
+    "ready": {"verification", "published", "dropped"},
+}
+PR_ACTIONS = {
+    "check_branch_update": ("refresh", "contributor", "Verify and test a refresh against the current base."),
+    "resolve_conflicts": ("refresh", "contributor", "Resolve conflicts and test against the current base."),
+    "inspect_review_feedback": ("changes_requested", "contributor", "Read feedback and address the actionable findings."),
+    "investigate_failure": ("ci_failed", "contributor", "Investigate the failing check on the current head."),
+    "complete_draft_requirements": ("draft", "contributor", "Verify the remaining draft requirements."),
+    "await_approval": ("workflow_approval", "maintainer", "Wait for maintainer workflow approval."),
+    "await_maintainer_review": ("review_pending", "maintainer", "Monitor for maintainer review."),
+    "await_maintainer_merge": ("merge_pending", "maintainer", "Monitor for the maintainer merge decision."),
+    "wait_for_ci": ("ci_pending", "github", "Monitor checks for the current head."),
+}
+
+
+def read(path, default):
+    return json.loads(path.read_text()) if path.exists() else default
+
+
+def write(path, data):
+    with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
+        json.dump(data, tmp, indent=2)
+        tmp.write("\n")
+    Path(tmp.name).replace(path)
+
+
+def project(board, proposals, previous, now, holds=(), deferrals=None):
+    items = []
+    deferrals = deferrals or {}
+    for row in board["pull_requests"]:
+        tier = row["tier"]
+        signal = row.get("review", {}).get("action") or row.get("ci_action")
+        state, owner, action = PR_ACTIONS.get(
+            signal, ("inspect", "contributor", "Inspect the latest evidence and identify the next blocker.")
+        )
+        if tier != "active":
+            state = row["state"].lower() if tier == "terminal" else tier
+            owner = "monitor"
+            action = ("Record the terminal outcome; verify the merge commit when applicable."
+                      if tier == "terminal" else "Observe only under the current queue policy.")
+        deferred = deferrals.get(row["url"])
+        if (tier == "active" and deferred and deferred["head"] == row["head"]
+                and deferred["signal"] == signal):
+            owner, action = "blocked", deferred["evidence"]
+        items.append({"id": row["url"], "kind": "pull_request", "repository": row["repository"],
+                      "state": state, "owner": owner, "next": action, "head": row["head"],
+                      "merge_commit": row.get("merge_commit"),
+                      "signal": signal, "tier": tier,
+                      "runnable": tier == "active" and owner == "contributor"})
+    focus = {r["repository"].casefold() for r in board.get("focus", {}).get("repositories", [])}
+    for item in proposals.values():
+        state = item["state"]
+        repo = item["repository"].casefold()
+        allowed = repo in focus and repo not in holds and repo.split("/")[0] not in holds
+        owner = "user" if state == "ready" else "contributor" if state in PROPOSAL else "monitor"
+        action = PROPOSAL.get(state, "Follow the linked PR." if state == "published" else "Archive the proposal.")
+        if not allowed and state in PROPOSAL:
+            owner, action = "monitor", "Wait for the repository to enter focus."
+        items.append({**item, "kind": "proposal", "owner": owner, "next": action,
+                      "runnable": allowed and state in PROPOSAL and owner == "contributor"})
+    items.sort(key=lambda item: (not item["runnable"], item["kind"] != "pull_request"))
+    prior = {item["id"]: item for item in previous.get("items", [])}
+    changes = [{"id": item["id"], "from": prior.get(item["id"], {}).get("state"),
+                "to": item["state"]} for item in items if item != prior.get(item["id"])]
+    return {"observed_at": now, "items": items, "changes": changes}
+
+
+def select_next(report, *, allow_publish=False):
+    """Pick existing PR work first, then advance the most mature eligible proposal."""
+    proposals = []
+    for item in report["items"]:
+        if item["kind"] == "pull_request":
+            if item["runnable"]:
+                return item
+            continue
+        if item["runnable"] or (
+            allow_publish and item["state"] == "ready" and item["owner"] == "user"
+        ):
+            proposals.append(item)
+    return max(proposals, key=lambda item: list(PROPOSAL).index(item["state"]), default=None)
+
+
+def record(state, args, now):
+    path = state / "proposals.json"
+    proposals = read(path, {})
+    current = proposals.get(args.id)
+    if current is None:
+        if not args.id.startswith("proposal:") or args.status != "candidate" or not args.repository:
+            raise ValueError("New proposals need a proposal: ID, repository and candidate status")
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", args.repository):
+            raise ValueError("Expected a GitHub owner/repository")
+        current = {"id": args.id, "repository": args.repository, "history": []}
+    elif args.repository or args.status not in TRANSITIONS.get(current["state"], set()):
+        raise ValueError("Invalid proposal transition")
+    if args.status == "published":
+        match = PR_URL.fullmatch(args.pr or "")
+        if not match or match[1].casefold() != current["repository"].casefold():
+            raise ValueError("Published proposals need a same-repository GitHub PR URL")
+        if any(item.get("pr") == args.pr for item in proposals.values()):
+            raise ValueError("This PR is already linked to a proposal")
+        current["pr"] = args.pr
+    elif args.pr:
+        raise ValueError("A PR URL is only accepted on publication")
+    current["history"].append({"at": now, "from": current.get("state"),
+                               "to": args.status, "evidence": args.evidence})
+    current["state"] = args.status
+    proposals[args.id] = current
+    write(path, proposals)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("state", type=Path)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("refresh")
+    commands.add_parser("published")
+    next_step = commands.add_parser("next", help="Select work from the latest queue")
+    next_step.add_argument("--allow-publish", action="store_true")
+    defer = commands.add_parser("defer")
+    defer.add_argument("id")
+    defer.add_argument("--evidence", required=True)
+    clear = commands.add_parser("clear")
+    clear.add_argument("id")
+    update = commands.add_parser("record")
+    update.add_argument("id")
+    update.add_argument("status")
+    update.add_argument("--repository")
+    update.add_argument("--pr")
+    update.add_argument("--evidence", required=True)
+    args = parser.parse_args()
+    state = args.state
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        with (state / ".next-steps.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if args.command == "record":
+                record(state, args, now)
+            proposals = read(state / "proposals.json", {})
+            if args.command == "published":
+                for item in proposals.values():
+                    if item["state"] == "published":
+                        print(item["pr"])
+                return
+            output = state / "next-steps.json"
+            board = read(state / "queue.json", {})
+            path = state / "next-step-deferrals.json"
+            deferrals = read(path, {})
+            if args.command == "defer":
+                row = next((row for row in board["pull_requests"] if row["url"] == args.id), None)
+                if row is None or row["tier"] != "active":
+                    raise ValueError("Can only defer an active PR")
+                deferrals[args.id] = {"head": row["head"], "at": now, "evidence": args.evidence,
+                                      "signal": row.get("review", {}).get("action") or row.get("ci_action")}
+                write(path, deferrals)
+            elif args.command == "clear":
+                deferrals.pop(args.id, None)
+                write(path, deferrals)
+            holds = {str(item.get("repository") or item.get("organization")).casefold()
+                     for item in read(state / "engagement-holds.json", [])
+                     if item["state"] == "do_not_engage"}
+            report = project(board, proposals, read(output, {}), now, holds, deferrals)
+            if args.command == "next":
+                print(json.dumps(select_next(report, allow_publish=args.allow_publish)))
+                return
+            write(output, report)
+            if report["changes"]:
+                history = state / "next-step-history"
+                history.mkdir(exist_ok=True)
+                write(history / (now.replace(":", "") + ".json"), report)
+            print(f"Next steps: {sum(item['runnable'] for item in report['items'])} runnable")
+    except (ValueError, OSError, KeyError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

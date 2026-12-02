@@ -15,7 +15,9 @@ from .factory_definition import running_definition
 from .run_index import indexed_runs, run_record
 from .upstream import replay
 from .upstream_actions import ActionLedger
-from .github import PR_URL
+from .github import LOOKUP_ERRORS, PR_URL, gh_json
+from .upstream_learning import learn
+from .upstream_queue import refresh_queue
 from .upstream_ci import attach_local_replay, inspect_prs
 from .upstream_merge import merge_precedents
 from .upstream_pr import prepare
@@ -81,6 +83,44 @@ def register(commands):
     precedents.add_argument("--days", type=int, default=60)
     precedents.add_argument("--limit", type=int, default=30, help="maximum examples per target branch")
     precedents.add_argument("--output", type=Path, default=Path("-"))
+
+
+    learning = commands.add_parser("upstream-learn", help="rank repositories from merged PR evidence")
+    learning.set_defaults(upstream_handler=learning_command)
+    learning.add_argument("--days", type=int, default=30)
+    learning.add_argument("--holds", type=Path, required=True)
+    learning.add_argument("--output", type=Path, default=Path("-"))
+
+    queue = commands.add_parser("upstream-queue", help="reconcile active and parked upstream PRs")
+    queue.set_defaults(upstream_handler=queue_command)
+    for name in ("board", "roster", "priorities", "learning", "holds", "output"):
+        queue.add_argument("--" + name, type=Path, required=True)
+    queue.add_argument("--focus", type=Path)
+    queue.add_argument("--hold-pr", action="append", default=[])
+
+
+def queue_command(args, parser):
+    try:
+        report = refresh_queue(args)
+    except LOOKUP_ERRORS as exc:
+        parser.error(str(exc))
+    print(f"Observed {len(report['pull_requests'])} PRs, {len(report['changes'])} changed")
+    return 0
+
+
+def learning_command(args, parser):
+    if not 1 <= args.days <= 365:
+        parser.error("--days must be 1–365")
+    try:
+        holds = set()
+        for entry in json.loads(args.holds.read_text()):
+            if entry["state"] == "do_not_engage":
+                holds.add((entry.get("repository") or entry["organization"]).casefold())
+        report = learn(gh_json("api", "user")["login"], args.days, holds)
+        write(args.output, report)
+    except LOOKUP_ERRORS as exc:
+        parser.error(str(exc))
+    return int(any(row["errors"] for row in report["repositories"]))
 
 
 def actions_command(args, parser):
