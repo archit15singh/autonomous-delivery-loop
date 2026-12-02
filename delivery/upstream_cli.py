@@ -95,6 +95,7 @@ def register(commands):
     queue.set_defaults(upstream_handler=queue_command)
     for name in ("board", "roster", "priorities", "learning", "holds", "output"):
         queue.add_argument("--" + name, type=Path, required=True)
+    queue.add_argument("--focus", type=Path)
     queue.add_argument("--hold-pr", action="append", default=[])
 
 

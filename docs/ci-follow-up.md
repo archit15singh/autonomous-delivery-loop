@@ -173,3 +173,9 @@ Refresh on each monitoring pass. A failed board read leaves the previous queue
 in place. The current queue and its change snapshots preserve source URLs,
 exact heads, observed check and review signals, and tier changes. Read complete
 PR discussions and relevant related PRs before making an upstream change.
+
+An optional `--focus` JSON file names an ordered set of repositories and an
+ISO 8601 `review_at` timestamp. The monitor uses `focus.json` in its state
+directory when present. Only eligible PRs in that set occupy active slots.
+Repositories can remain in focus with zero tracked PRs. On the review date
+the queue marks the review due and keeps the current focus pending a decision.

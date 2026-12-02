@@ -35,7 +35,12 @@ then
     "$python" -m delivery upstream-learn --holds "$state/engagement-holds.json" --output "$learning"
     mv "$learning" "$state/merged-learning.json"
 fi
-"$python" -m delivery upstream-queue --board "$board" --roster "$state/merge-only-roster.txt" \
+if [ -f "$state/focus.json" ]; then
+    set -- --focus "$state/focus.json"
+else
+    set --
+fi
+"$python" -m delivery upstream-queue "$@" --board "$board" --roster "$state/merge-only-roster.txt" \
     --priorities "$state/ranked-targets-20261122.tsv" --learning "$state/merged-learning.json" \
     --holds "$state/engagement-holds.json" --hold-pr https://github.com/nektos/act/pull/6265 \
     --output "$state/queue.json"

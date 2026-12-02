@@ -29,3 +29,18 @@ class UpstreamQueueTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incomplete PR evidence"):
             build_queue([{"url": url, "action": "lookup_failed"}], [url], {},
                         {"repositories": []}, set(), {}, {})
+
+    def test_focus_does_not_fill_slots_with_outside_repositories(self):
+        focus_pr = "https://github.com/example/focus/pull/1"
+        other_pr = "https://github.com/example/other/pull/2"
+        roster = [other_pr, focus_pr]
+        board = [{"url": url, "state": "OPEN"} for url in roster]
+        focus = {"review_at": "2099-01-01T00:00:00+00:00",
+                 "repositories": [{"repository": "Example/Focus"}, {"repository": "example/empty"}]}
+        report = build_queue(board, roster, {}, {"repositories": []}, set(), {},
+                             {"example/other": 100000}, focus)
+        tiers = {row["url"]: row["tier"] for row in report["pull_requests"]}
+        self.assertEqual(tiers, {focus_pr: "active", other_pr: "backburner"})
+        self.assertEqual(report["focus"]["repositories"][0]["active_prs"], [focus_pr])
+        self.assertEqual(report["focus"]["repositories"][1]["active_prs"], [])
+        self.assertFalse(report["focus"]["review_due"])
