@@ -24,7 +24,7 @@ The replay command checks the base and candidate in detached worktrees, one at a
 
 ## Run a case
 
-Use a contract you have reviewed. The command runs that contract's argument list as the current user. For hosted contributions, keep the contract and workflow in the ADL repo and run the replay in a job with read-only repository permissions.
+Use a contract you have reviewed. The command runs that contract's argument list as the current user. For hosted contributions, keep the contract and workflow in the Delivery Proof repo and run the replay in a job with read-only repository permissions.
 
 ```sh
 python3 -m delivery upstream-replay \

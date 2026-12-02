@@ -55,6 +55,6 @@ The operator's launcher receives the provider argv from the solver directory.
 It runs the command inside the isolated worker, forwards stdin/stdout/stderr,
 and persists only edits to the solver checkout. Configure provider credentials
 inside the worker. Give the worker no mounts for grader assets or the
-operator's home. The launcher receives a minimal environment from ADL.
+operator's home. The launcher receives a minimal environment from Delivery Proof.
 Use the same timeout, task set, dependencies and grading checks across arms.
 Provider cost remains unknown until matched to billing observations.

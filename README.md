@@ -1,31 +1,14 @@
-# Autonomous Delivery Loop
+# Delivery Proof
 
-The factory runs coding workers, subagents, reviewers and model judges through the Codex CLI on the operator’s machine. A separate verifier checks the exact candidate. GitHub hosts PR checks and the optional staging workflow. The release operator controls merge and deployment.
+Autonomous software delivery with evidence for each verified change.
 
-```text
-reviewed outcome contract
-  → Codex change and pull request
-  → unit checks and commit archive
-  → live HTTP verification in a separate hosted job
-  → verified, failed, or inconclusive evidence
-  → complete, bounded repair, or escalate
-```
+Delivery Proof coordinates coding agents on your machine, independently verifies the exact candidate commit, and records the evidence needed to decide what happens next. Follow a change from an outcome contract through implementation, review, CI, and release verification. The repository operator controls merge and deployment.
 
-- [Run local Codex workers and inspect usage](docs/factory-operations.md#local-codex-workers)
-- [Open the local operator web app](docs/factory-operations.md#local-operator-console)
-- [Outcome contract](contracts/pilot.json)
-- [Hosted workflow](.github/workflows/delivery.yml)
-- [Paired Codex eval and scorecard](evals/README.md)
-- [Ecosystem research](docs/ecosystem.md)
-- [Live delivery evidence](docs/live-delivery.md)
-- [Upstream contribution evidence](docs/upstream-delivery.md)
-- [Open-source tool map](docs/open-source-tool-map.md) and [contribution pass](docs/contribution-pass.md)
-- [Replay exact upstream regressions](docs/upstream-replay.md)
-- [Follow upstream CI, reviews, and merge precedents](docs/ci-follow-up.md)
-- [Resume a loop after compaction or interruption](docs/loop-recovery.md)
-- [Run a second product on Compose, Lima or Kubernetes](docs/product-runtime.md)
-- [Operate factory verification, workflows, and publication](docs/factory-operations.md)
-- [33-PR upstream campaign and verification status](docs/upstream-campaign.md)
+Formerly Autonomous Delivery Loop.
+
+## Quickstart
+
+Run the local verification pilot against your current commit.
 
 From a clean checkout with Python 3.11 or later:
 
@@ -36,9 +19,17 @@ python3 -m delivery stage --contract contracts/pilot.json --bundle .adl/bundle \
   --revision "$revision" --deployment local-1 --output .adl/evidence.json
 ```
 
-The GitHub workflow publishes a commit archive, a build receipt, and the runtime evidence from the same run attempt. A runtime instance identifies its revision and deployment before and after probing. Use a full workflow rerun so the archive and verify jobs share the same attempt.
+Open `.adl/evidence.json` to see the verification result and the revision and deployment it applies to. Start with the [pilot outcome contract](contracts/pilot.json) to see what the verifier checks.
 
-Hosted staging is an ephemeral service inside an Actions runner. Runtime outcome means observed HTTP behavior for the selected build. Business impact requires an independent observation source and a contract that defines how to interpret it.
+## See a change through delivery
+
+- [Live delivery record](docs/live-delivery.md) shows how a candidate went from a failed runtime check through repair and independent verification.
+- [Upstream delivery examples](docs/upstream-delivery.md#reproduce-the-pvlib-result) include a replayable regression check.
+- [Upstream PR follow-up](docs/ci-follow-up.md) covers review, CI, and merge evidence.
+
+## Documentation
+
+Start with the [documentation index](docs/README.md) for hosted verification, operation and recovery, evidence interpretation, and architecture.
 
 ## Independently grade and repair a candidate
 

@@ -1,0 +1,30 @@
+# Delivery Proof documentation
+
+## Run and operate
+
+- [Factory operations](factory-operations.md) covers local workers, the operator console, and hosted workflows.
+- [Resume a delivery loop](loop-recovery.md) after interruption.
+- [Product runtime](product-runtime.md) covers runtime targets and replay.
+
+## Verify a change
+
+- [Replay an upstream regression](upstream-replay.md).
+- [Factory interfaces](factory-interfaces.md) describes outcome contracts and delivery evidence.
+- [Canary metrics](canary-metrics.md) explains how runtime health is evaluated.
+- [Evaluation guide](../evals/README.md) covers paired comparisons and scorecards.
+
+## Follow a change through review and release
+
+- [Upstream PR follow-up](ci-follow-up.md) covers CI, reviews, and merge precedents.
+- [Live delivery record](live-delivery.md) traces a verified change through repair and delivery.
+- [Upstream delivery examples](upstream-delivery.md) and the [33-PR campaign](upstream-campaign.md) show evidence from external repositories.
+- [Contribution decisions](contribution-pass.md) and the [local verification audit](upstream-local-audit.md) record what was submitted and what was verified locally.
+
+## Architecture and research
+
+- [Runtime operations design](runtime-operations-design.md)
+- [Reviewer improvement](reviewer-improvement.md)
+- [Autonomous delivery ecosystem](ecosystem.md)
+- [Open-source tool map](open-source-tool-map.md)
+- [Upstream merge research](upstream-merge-research.md)
+- [Arize software factory comparison](arize-software-factory.md)

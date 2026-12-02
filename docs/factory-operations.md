@@ -135,7 +135,7 @@ python3 -m delivery factory lima-repair --revision "$REVISION" \
 ```
 
 After a verified product failure and confirmed cleanup, the host runs one
-time-limited Codex worker in a disposable local checkout. ADL checks the patch
+time-limited Codex worker in a disposable local checkout. Delivery Proof checks the patch
 against the approved paths, creates a candidate commit, and verifies that commit
 in a fresh Lima stack. The guest needs only the product and verification tools.
 Inspect `repair.json`, the two runtime receipts and the local attempt transcript.
