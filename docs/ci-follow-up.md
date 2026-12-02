@@ -134,3 +134,25 @@ The ranker applies contribution eligibility first, then orders admitted issues
 by maintainer request, impact, repository fit and effort. Revalidate live
 GitHub state with the existing intake command before dispatch. Upstream merge
 remains a portfolio outcome. It supplies no score to this selection rule.
+
+## Learn from merged contributions
+
+Run the read-only feedback scan after a verified upstream merge batch or during a weekly portfolio review:
+
+```sh
+python3 -m delivery upstream-learn \
+  --holds .adl/upstream-ci/engagement-holds.json \
+  --output .adl/upstream-ci/merged-learning.json
+```
+
+The scan discovers merged PRs for the authenticated GitHub account and reports
+its own repositories and engagement holds as exclusions. The report ranks
+upstream targets by recent personal merges with a submitted human review,
+recent personal merges, historical reviewed merges, and observed repository
+merge activity. Each PR links back to GitHub and includes reviewer counts.
+Formal GitHub reviews are the frequency signal. General PR comments and bot
+reviews are outside that metric. Repository activity from the latest 100
+updated closed PRs is a lower bound when the page does not cover the full
+window. A nonzero exit identifies missing evidence or incomplete discovery.
+Use a clean, successful scan to prioritize existing in-scope work, and check
+contribution policy and current reviewer context before acting.
