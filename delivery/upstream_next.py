@@ -80,6 +80,10 @@ def project(board, proposals, previous, now, holds=(), deferrals=None):
         action = PROPOSAL.get(state, "Follow the linked PR." if state == "published" else "Archive the proposal.")
         if not allowed and state in PROPOSAL:
             owner, action = "monitor", "Wait for the repository to enter focus."
+        deferred = deferrals.get(item["id"], {})
+        if allowed and state in PROPOSAL and deferred.get("proposal_state") == state:
+            if deferred.get("transition_at") == item["history"][-1]["at"]:
+                owner, action = "blocked", deferred["evidence"]
         items.append({**item, "kind": "proposal", "owner": owner, "next": action,
                       "runnable": allowed and state in PROPOSAL and owner == "contributor"})
     items.sort(key=lambda item: (not item["runnable"], item["kind"] != "pull_request"))
@@ -171,10 +175,15 @@ def main():
             deferrals = read(path, {})
             if args.command == "defer":
                 row = next((row for row in board["pull_requests"] if row["url"] == args.id), None)
-                if row is None or row["tier"] != "active":
-                    raise ValueError("Can only defer an active PR")
-                deferrals[args.id] = {"head": row["head"], "at": now, "evidence": args.evidence,
-                                      "signal": row.get("review", {}).get("action") or row.get("ci_action")}
+                proposal = proposals.get(args.id)
+                details = {"at": now, "evidence": args.evidence}
+                if row and row["tier"] == "active":
+                    details.update(head=row["head"], signal=row.get("review", {}).get("action") or row.get("ci_action"))
+                elif proposal and proposal["state"] in PROPOSAL:
+                    details.update(proposal_state=proposal["state"], transition_at=proposal["history"][-1]["at"])
+                else:
+                    raise ValueError("Can only defer an active PR or an unpublished proposal")
+                deferrals[args.id] = details
                 write(path, deferrals)
             elif args.command == "clear":
                 deferrals.pop(args.id, None)
