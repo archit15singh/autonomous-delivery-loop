@@ -133,3 +133,29 @@ file areas, and uses recent merge actors as fallback evidence. Merge evidence
 does not establish workflow approval permissions. The outreach plan groups
 PRs by repository, gate and suggested contact. Existing requests and mentions
 suppress duplicate outreach. The default monitor only generates the plan.
+
+### Account-wide merge readiness and maintainer outreach
+
+1. Inventory open authored PRs from GitHub. Check pagination and keep the ten
+   focus repositories first. Preserve repo, organization and PR holds.
+2. Read the current head, CI, review requests, comments and inline threads.
+   Record a next action and owner for every PR. Distinguish a clean PR awaiting
+   merge, code review, held fork CI, licensing, human-only draft requirements,
+   conflicts, and missing evidence.
+3. Prioritize clean PRs and passing CI. Fix and test contributor-owned blockers
+   before asking for review. Leave license signatures and human-only sections
+   to the author. For a fork workflow approval request, include direct run links.
+4. Check recent comparable PRs to find one relevant reviewer. Combine closely
+   related requests into one comment for that person, even across sibling
+   repos when the same maintainer owns them. Use one mention. Respect existing
+   reviewer requests, mentions, responses, holds, and contribution rules.
+5. With explicit outreach authorization, use
+   `python3 -m delivery.upstream_outreach STATE APPROVED_BATCH.json`.
+   Supply `login`, `gate`, `pull_requests` (first URL is the posting target),
+   `heads` (a URL-to-SHA mapping), and the approved `body`. The sender checks
+   live gates and discussion and looks for recent manual outreach. It allows
+   at most one attempt for any included PR and one attempt per contact per
+   seven days. A head change alone never warrants a repeat mention.
+6. Keep the returned URL in the local receipt ledger. If the send result is
+   uncertain, verify GitHub before any retry. The background monitor only
+   recommends outreach. Schedule no automatic follow-ups.

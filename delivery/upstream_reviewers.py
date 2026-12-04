@@ -7,11 +7,10 @@ import fcntl
 import json
 import re
 from pathlib import Path, PurePosixPath
-import subprocess
 import time
 
 from .github import PR_URL, gh_json
-from .upstream_ci import REPO_AFFILIATION, inspect_pr
+from .upstream_ci import REPO_AFFILIATION
 from .upstream_next import read, write
 
 
@@ -138,12 +137,15 @@ def main():
         parser.error("PR must be in the active queue and waiting for review or workflow approval")
     output = args.state / "reviewer-candidates.json"
     plan = args.state / "reviewer-outreach.json"
+    receipts_path = args.state / "outreach-receipts.json"
     if args.if_stale and not args.pr and output.exists() and plan.exists():
         cached = read(output, {})
         heads = {row["url"]: (row["head"], gate(row), row.get("updated_at")) for row in pending}
-        if time.time() - output.stat().st_mtime < 86400 and heads == {
+        if (time.time() - output.stat().st_mtime < 86400
+                and (not receipts_path.exists() or output.stat().st_mtime >= receipts_path.stat().st_mtime)
+                and heads == {
             url: (result["head"], result["gate"], result.get("updated_at")) for url, result in cached.items()
-        }:
+        }):
             return
     results = {}
     history = {}
@@ -156,27 +158,36 @@ def main():
                                **discover(repo, number, row["head"], history[repo])}
     if args.tag:
         repo, number = PR_URL.fullmatch(args.pr).groups()
+        from .upstream_outreach import send
+        head = pending[0]["head"]
+        result = discover(repo, number, head)
+        login = next((candidate["login"] for candidate in result["candidates"]
+                      if candidate["login"].casefold() == args.tag.casefold()), None)
+        if login is None:
+            parser.error("Login lacks matching review evidence")
+        results[args.pr] = {"head": head, **result}
+        reason = gate(pending[0])
+        request = ("Would you be able to approve the held GitHub Actions runs?"
+                   if reason == "await_approval"
+                   else "Would you be able to review this when you have time? The CI checks passed.")
+        try:
+            send(args.state, {"login": login, "gate": reason, "pull_requests": [args.pr],
+                              "heads": {args.pr: head}, "body": f"@{login} {request}"})
+        except ValueError as exc:
+            parser.error(str(exc))
+    if args.pr is None:
+        from datetime import datetime, timezone
+        from .upstream_outreach import COOLDOWN
         with (args.state / ".reviewer-tag.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            head = pending[0]["head"]
-            current = inspect_pr(args.pr, repo, number, review=True)
-            if current["head"] != head or gate(current) != gate(pending[0]):
-                parser.error("The PR or its review gate changed. Refresh the queue first.")
-            result = discover(repo, number, head)
-            login = next((candidate["login"] for candidate in result["candidates"]
-                          if candidate["login"].casefold() == args.tag.casefold()), None)
-            if result["already_tagged"] or result["review_requested"] or result["prior_mentions"] or login is None:
-                parser.error("Review outreach already exists or login lacks matching review evidence")
-            results[args.pr] = {"head": head, **result}
-            request = ("Would you be able to approve the held GitHub Actions runs?"
-                       if gate(pending[0]) == "await_approval"
-                       else "Would you be able to review this when you have time? The CI checks passed.")
-            body = (f"@{login} {request}\n"
-                    "<!-- delivery-proof-review-request -->")
-            subprocess.run(["gh", "pr", "comment", args.pr, "--body", body], check=True)
-    if args.pr is None:
-        write(plan, outreach_batches(results))
-        write(output, results)
+            receipts = read(receipts_path, [])
+            attempted = {url for receipt in receipts for url in receipt["batch"]["pull_requests"]}
+            now = datetime.now(timezone.utc)
+            cooling = {receipt["batch"]["login"].casefold() for receipt in receipts
+                       if now - datetime.fromisoformat(receipt["at"]) < COOLDOWN}
+            batches = outreach_batches({url: result for url, result in results.items() if url not in attempted})
+            write(plan, [batch for batch in batches if batch["login"].casefold() not in cooling])
+            write(output, results)
     print(json.dumps(results, indent=2))
 
 
