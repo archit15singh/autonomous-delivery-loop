@@ -47,6 +47,7 @@ def build_queue(board, roster, priorities, learning, holds, previous, reputation
         record = {
             "url": url, "repository": repo, "title": row.get("title"), "head": row.get("head"),
             "state": row.get("state"), "ci_action": row.get("action"),
+            "base": (row.get("review") or {}).get("base_tip"),
             "updated_at": row.get("updated_at"),
             "review": row.get("review", {}),
             "checks": row.get("signals", []),

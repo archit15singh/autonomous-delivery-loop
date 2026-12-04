@@ -32,6 +32,8 @@ class NextStepTests(unittest.TestCase):
         row["head"] = "second"
         report = project(board, proposals, report, "later", {"example"}, deferred)
         self.assertEqual(report["items"][0]["id"], url)
+        self.assertFalse(report["items"][0]["runnable"])
+        report = project(board, proposals, report, "later", deferrals=deferred)
         self.assertTrue(report["items"][0]["runnable"])
 
     def test_next_prefers_existing_work_then_in_flight_proposals(self):

@@ -7,13 +7,25 @@ python=${DELIVERY_PYTHON:-python3}
 board=$(mktemp "$state/.queue-board.XXXXXX")
 learning=$(mktemp "$state/.queue-learning.XXXXXX")
 roster=$(mktemp "$state/.queue-roster.XXXXXX")
-trap 'rm -f "$board" "$learning" "$roster"' EXIT
+scan_error=$(mktemp "$state/.queue-scan-error.XXXXXX")
+trap 'rm -f "$board" "$learning" "$roster" "$scan_error"' EXIT
 cat "$state/merge-only-roster.txt" > "$roster"
 printf '\n' >> "$roster"
 "$python" -m delivery.upstream_next "$state" published >> "$roster"
 
-"$python" -m delivery upstream-ci --file "$roster" \
-    --review --output "$board"
+if "$python" -m delivery upstream-ci --file "$roster" \
+    --review --output "$board" 2>"$scan_error"; then
+    cat "$scan_error" >&2
+else
+    status=$?
+    cat "$scan_error" >&2
+    if ! grep -Fq 'GraphQL: Something went wrong while executing your query' "$scan_error"; then
+        exit "$status"
+    fi
+    echo 'Retrying the GitHub queue scan once after a transient GraphQL error.' >&2
+    sleep 5
+    "$python" -m delivery upstream-ci --file "$roster" --review --output "$board"
+fi
 if "$python" - "$board" "$state" <<'PY'
 import json
 from pathlib import Path
@@ -47,6 +59,15 @@ fi
 "$python" -m delivery upstream-queue "$@" --board "$board" --roster "$roster" \
     --priorities "$state/ranked-targets-20261122.tsv" --learning "$state/merged-learning.json" \
     --holds "$state/engagement-holds.json" --hold-pr https://github.com/nektos/act/pull/6265 \
-    --output "$state/queue.json"
+    --output "$state/queue.json" >/dev/null
 mv "$board" "$state/queue-live-board.json"
-"$python" -m delivery.upstream_next "$state" refresh
+"$python" -m delivery.upstream_next "$state" refresh >/dev/null
+if ! "$python" -m delivery.upstream_reviewers "$state" --if-stale >/dev/null; then
+    echo 'Reviewer discovery failed. The queue refresh is still available.' >&2
+fi
+
+if [ -n "${DELIVERY_EVENT_RUNNER:-}" ]; then
+    "$python" -m delivery.upstream_events "$state" --runner "$DELIVERY_EVENT_RUNNER"
+else
+    "$python" -m delivery.upstream_events "$state"
+fi
