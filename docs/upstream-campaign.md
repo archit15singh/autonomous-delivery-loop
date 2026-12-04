@@ -166,8 +166,9 @@ Run `python3 -m delivery.upstream_loop STATE --policy POLICY.json` to preview a
 decision pass. The engine writes `autonomous-loop-plan.json` with the current
 action, owner, and reason for each queue item. Add `--apply` to execute at most
 one eligible action and record its outcome in `autonomous-loop-receipts.json`.
-Set `DELIVERY_LOOP_POLICY` in the monitor environment to execute one bounded
-pass after each scan. The campaign cutoff stops action execution. A missing job
+Place the trusted policy at `STATE/autonomous-loop-policy.json` or set
+`DELIVERY_LOOP_POLICY` in the monitor environment to execute one bounded
+pass after each scan. Use one execution mechanism per monitor. The campaign cutoff stops action execution. A missing job
 or authorization leaves the item in the plan with its remaining gate.
 
 | Live evidence | Next decision |
