@@ -59,6 +59,45 @@ class AutonomousLoopTests(unittest.TestCase):
             self.assertEqual([(a["action"], a["owner"]) for a in actions],
                              [("analyze_ci", "loop"), ("monitor", "monitor")])
 
+    def test_receipt_outcomes_only_advance_the_matching_evidence(self):
+        with tempfile.TemporaryDirectory() as root:
+            state = Path(root)
+            url = "https://github.com/example/repo/pull/1"
+            item = {"id": url, "kind": "pull_request", "repository": "example/repo",
+                    "state": "ci_failed", "owner": "contributor", "head": "a" * 40,
+                    "base": "b" * 40, "evidence": "checks", "signal": "investigate_failure",
+                    "next": "Inspect CI."}
+            report = {"items": [item]}
+            initial = plan(state, {}, report, {})[0]
+            history = {initial["key"]: {"decision": initial, "result": {"outcome": "analyzed"}}}
+            self.assertEqual(plan(state, {}, report, history)[0]["action"], "configure_job")
+
+            for field in ("head", "base", "evidence"):
+                with self.subTest(field=field):
+                    changed = {"items": [{**item, field: "c" * 40}]}
+                    self.assertEqual(plan(state, {}, changed, history)[0]["action"], "analyze_ci")
+
+    def test_incomplete_write_blocks_a_new_head_for_the_same_subject(self):
+        with tempfile.TemporaryDirectory() as root:
+            state = Path(root)
+            repo = "example/repo"
+            url = f"https://github.com/{repo}/pull/1"
+            item = {"id": url, "kind": "pull_request", "repository": repo, "state": "merge_pending",
+                    "owner": "maintainer", "head": "a" * 40, "signal": "await_maintainer_merge",
+                    "evidence": "approved", "next": "Monitor the merge decision."}
+            policy = {"merge_repositories": {repo: "merge"}, "authorized_writes": ["merge"]}
+            initial = plan(state, policy, {"items": [item]}, {})[0]
+            history = {initial["key"]: {"decision": initial}}
+            changed = {"items": [{**item, "head": "b" * 40, "evidence": "approved again"},
+                                 {**item, "id": f"https://github.com/{repo}/pull/2"}]}
+
+            runnable, blocked = plan(state, policy, changed, history)
+            self.assertEqual((runnable["id"], runnable["action"], runnable["owner"]),
+                             (changed["items"][1]["id"], "merge", "loop"))
+            self.assertEqual((blocked["id"], blocked["action"], blocked["owner"]),
+                             (url, "merge", "operator"))
+            self.assertEqual(blocked["reason"], "Reconcile the previous write attempt with GitHub.")
+
     @patch("delivery.upstream_loop.subprocess.run")
     @patch("delivery.upstream_loop.gh_json")
     @patch("delivery.upstream_loop.inspect")

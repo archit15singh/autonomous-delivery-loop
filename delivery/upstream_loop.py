@@ -15,6 +15,7 @@ from .upstream_actions import digest
 from .upstream_ci import FAILED, inspect_pr
 from .upstream_next import pr_evidence, read, write
 from .upstream_outreach import send
+from .upstream_receipts import RECEIPT_FILE, WRITE_STAGES, ReceiptHistory
 
 REPAIR_SIGNALS = {
     "investigate_failure", "resolve_conflicts", "check_branch_update",
@@ -27,7 +28,6 @@ RECIPE_OUTCOMES = {
     "verify_candidate": {"verified", "blocked"},
     "publish": {"published", "blocked"},
 }
-WRITE_STAGES = {"publish", "outreach", "merge"}
 
 
 def decision(item, action, *, owner="loop", reason, recipe=None, candidate=None, batch=None):
@@ -44,16 +44,11 @@ def decision(item, action, *, owner="loop", reason, recipe=None, candidate=None,
     return result
 
 
-def route(item, policy, history, batches):
-    """Return the next stage and owner using receipts for the current evidence only."""
+def route(item, policy, done, batches):
+    """Return the next stage and owner from the current evidence and its outcomes."""
     subject = item["id"]
     signal = item.get("signal")
     recipe = policy.get("jobs", {}).get(subject, {})
-    previous = [row for row in history.values()
-                if all(row["decision"].get(key) == item.get(key)
-                       for key in ("id", "head", "base", "evidence", "signal"))]
-    done = {row["decision"]["action"]: row.get("result") or {"outcome": "uncertain"}
-            for row in previous}
     options = {"recipe": recipe} if recipe else {}
 
     if item.get("state") in {"held", "merged", "closed", "abandoned", "backburner"}:
@@ -121,8 +116,7 @@ def plan(state, policy, report, history):
              for entry in entries if entry["state"] == "do_not_engage"}
     holds.add("https://github.com/nektos/act/pull/6265")
     batches = {batch["pull_requests"][0]: batch for batch in policy.get("approved_outreach", [])}
-    uncertain = {row["decision"]["id"] for row in history.values()
-                 if "result" not in row and row["decision"]["action"] in WRITE_STAGES}
+    receipts = ReceiptHistory(history)
     results = []
     for item in report["items"]:
         if item["kind"] == "proposal":
@@ -131,10 +125,10 @@ def plan(state, policy, report, history):
         if {repo, repo.split("/")[0], item["id"].casefold()} & holds:
             result = decision(item, "monitor", owner="monitor", reason="Standing engagement hold.")
         else:
-            result = route(item, policy, history, batches)
-        if item["id"] in uncertain and result["action"] in WRITE_STAGES:
+            result = route(item, policy, receipts.outcomes_for(item), batches)
+        if receipts.requires_reconciliation(result):
             result.update(owner="operator", reason="Reconcile the previous write attempt with GitHub.")
-        elif result["key"] in history and result["owner"] == "loop":
+        elif result["owner"] == "loop" and receipts.attempted(result):
             result.update(owner="monitor", reason="This exact decision already has an execution attempt.")
         if (result["action"] in WRITE_STAGES and result["owner"] == "loop"
                 and result["action"] not in policy.get("authorized_writes", [])):
@@ -293,7 +287,7 @@ def execute(state, action, policy):
 
 
 def cycle(state, policy, *, apply=False):
-    path = state / "autonomous-loop-receipts.json"
+    path = state / RECEIPT_FILE
     with (state / ".autonomous-loop.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         history = read(path, {})
