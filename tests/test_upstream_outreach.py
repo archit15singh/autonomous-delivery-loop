@@ -36,7 +36,9 @@ class OutreachTests(unittest.TestCase):
                                "created_at": self.now.isoformat(), "html_url": self.url + "#issuecomment-1"}]
         with self.assertRaisesRegex(ValueError, "already mentioned"):
             check_recent_manual_outreach(self.batch, self.now)
-        self.assertNotIn("author:sender", github.call_args.args[4])
+        query = github.call_args.args[5]
+        self.assertIn("commenter:sender", query)
+        self.assertNotIn("author:sender", query)
 
     @patch("delivery.upstream_outreach.confirm_live")
     @patch("delivery.upstream_outreach.check_recent_manual_outreach")
