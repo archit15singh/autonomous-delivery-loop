@@ -198,9 +198,13 @@ def main():
                 record(state, args, now)
             proposals = read(state / "proposals.json", {})
             if args.command == "published":
-                for item in proposals.values():
-                    if item["state"] == "published":
-                        print(item["pr"])
+                urls = [item["pr"] for item in proposals.values() if item["state"] == "published"]
+                for receipt in read(state / "autonomous-loop-receipts.json", {}).values():
+                    result = receipt.get("result", {})
+                    if result.get("outcome") == "published" and PR_URL.fullmatch(result.get("url", "")):
+                        urls.append(result["url"])
+                for url in dict.fromkeys(urls):
+                    print(url)
                 return
             output = state / "next-steps.json"
             board = read(state / "queue.json", {})

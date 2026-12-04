@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -39,6 +40,11 @@ class AutonomousLoopTests(unittest.TestCase):
                 self.assertEqual(cycle(state, policy, apply=True)["result"]["outcome"], "published")
             self.assertIsNone(cycle(state, policy, apply=True)["selected"])
             self.assertEqual(len(read(state / "autonomous-loop-receipts.json", {})), 4)
+            roster = subprocess.check_output(
+                [sys.executable, "-m", "delivery.upstream_next", str(state), "published"], text=True
+            )
+            self.assertEqual(roster.strip(), "https://github.com/example/repo/pull/2")
+
 
     def test_failed_ci_outranks_outreach_and_holds_prevent_execution(self):
         with tempfile.TemporaryDirectory() as root:
