@@ -62,7 +62,7 @@ def check_recent_manual_outreach(batch, now):
     author = gh_json("api", "user")["login"]
     login = batch["login"].casefold()
     since = now - COOLDOWN
-    query = f"is:pr author:{author} commenter:{author} mentions:{login} updated:>={since.date()}"
+    query = f"is:pr commenter:{author} mentions:{login} updated:>={since.date()}"
     search = gh_json("api", "-X", "GET", "search/issues", "-f", f"q={query}", "-F", "per_page=100")
     if search["incomplete_results"] or search["total_count"] != len(search["items"]):
         raise ValueError("Could not verify all recent outreach before posting")

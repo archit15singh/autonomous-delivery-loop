@@ -3,6 +3,7 @@
 import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+import fcntl
 import json
 import re
 from pathlib import Path, PurePosixPath
@@ -177,14 +178,16 @@ def main():
     if args.pr is None:
         from datetime import datetime, timezone
         from .upstream_outreach import COOLDOWN
-        receipts = read(receipts_path, [])
-        attempted = {url for receipt in receipts for url in receipt["batch"]["pull_requests"]}
-        now = datetime.now(timezone.utc)
-        cooling = {receipt["batch"]["login"].casefold() for receipt in receipts
-                   if now - datetime.fromisoformat(receipt["at"]) < COOLDOWN}
-        batches = outreach_batches({url: result for url, result in results.items() if url not in attempted})
-        write(plan, [batch for batch in batches if batch["login"].casefold() not in cooling])
-        write(output, results)
+        with (args.state / ".reviewer-tag.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            receipts = read(receipts_path, [])
+            attempted = {url for receipt in receipts for url in receipt["batch"]["pull_requests"]}
+            now = datetime.now(timezone.utc)
+            cooling = {receipt["batch"]["login"].casefold() for receipt in receipts
+                       if now - datetime.fromisoformat(receipt["at"]) < COOLDOWN}
+            batches = outreach_batches({url: result for url, result in results.items() if url not in attempted})
+            write(plan, [batch for batch in batches if batch["login"].casefold() not in cooling])
+            write(output, results)
     print(json.dumps(results, indent=2))
 
 

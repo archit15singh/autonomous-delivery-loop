@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from delivery.upstream_next import read
-from delivery.upstream_outreach import send, validate_batch
+from delivery.upstream_outreach import check_recent_manual_outreach, send, validate_batch
 
 
 class OutreachTests(unittest.TestCase):
@@ -23,6 +23,20 @@ class OutreachTests(unittest.TestCase):
                    "at": (self.now - timedelta(days=3)).isoformat()}
         with self.assertRaisesRegex(ValueError, "within seven days"):
             validate_batch(self.batch, set(), [earlier], self.now)
+
+    @patch("delivery.upstream_outreach.pages")
+    @patch("delivery.upstream_outreach.gh_json")
+    def test_manual_outreach_on_someone_elses_pr_counts(self, github, pages):
+        github.side_effect = [
+            {"login": "sender"},
+            {"incomplete_results": False, "total_count": 1,
+             "items": [{"html_url": self.url, "number": 1, "user": {"login": "other"}}]},
+        ]
+        pages.return_value = [{"body": "Could you look, @maintainer?", "user": {"login": "sender"},
+                               "created_at": self.now.isoformat(), "html_url": self.url + "#issuecomment-1"}]
+        with self.assertRaisesRegex(ValueError, "already mentioned"):
+            check_recent_manual_outreach(self.batch, self.now)
+        self.assertNotIn("author:sender", github.call_args.args[4])
 
     @patch("delivery.upstream_outreach.confirm_live")
     @patch("delivery.upstream_outreach.check_recent_manual_outreach")
