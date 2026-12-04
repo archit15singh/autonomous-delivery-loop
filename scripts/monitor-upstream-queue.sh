@@ -66,8 +66,16 @@ if ! "$python" -m delivery.upstream_reviewers "$state" --if-stale >/dev/null; th
     echo 'Reviewer discovery failed. The queue refresh is still available.' >&2
 fi
 
+if [ -n "${DELIVERY_EVENT_RUNNER:-}" ] && [ -n "${DELIVERY_LOOP_POLICY:-}" ]; then
+    echo 'Set either the event runner or the autonomous loop policy, not both.' >&2
+    exit 2
+fi
 if [ -n "${DELIVERY_EVENT_RUNNER:-}" ]; then
     "$python" -m delivery.upstream_events "$state" --runner "$DELIVERY_EVENT_RUNNER"
 else
     "$python" -m delivery.upstream_events "$state"
+fi
+
+if [ -n "${DELIVERY_LOOP_POLICY:-}" ]; then
+    "$python" -m delivery.upstream_loop "$state" --policy "$DELIVERY_LOOP_POLICY" --apply --quiet
 fi

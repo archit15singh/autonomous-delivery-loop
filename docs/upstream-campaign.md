@@ -159,3 +159,55 @@ suppress duplicate outreach. The default monitor only generates the plan.
 6. Keep the returned URL in the local receipt ledger. If the send result is
    uncertain, verify GitHub before any retry. The background monitor only
    recommends outreach. Schedule no automatic follow-ups.
+
+### Autonomous decisions and execution
+
+Run `python3 -m delivery.upstream_loop STATE --policy POLICY.json` to preview a
+decision pass. The engine writes `autonomous-loop-plan.json` with the current
+action, owner, and reason for each queue item. Add `--apply` to execute at most
+one eligible action and record its outcome in `autonomous-loop-receipts.json`.
+Set `DELIVERY_LOOP_POLICY` in the monitor environment to execute one bounded
+pass after each scan. The campaign cutoff stops action execution. A missing job
+or authorization leaves the item in the plan with its remaining gate.
+
+| Live evidence | Next decision |
+| --- | --- |
+| Exact-head CI failed | Collect failure links and check names, then run the configured verification job |
+| Conflict, branch update, or actionable review | Verify locally or in Lima, prepare a candidate, independently verify it |
+| Passing CI awaits review, or fork CI awaits permission | Send an explicitly approved batch through the shared outreach guard |
+| Clean PR with settled checks | Recheck the exact head and repository permissions, then merge where allowed |
+| Qualified intake or a verified candidate | Run the configured repair or publication stage when eligible |
+| Maintainer-only gate or standing hold | Monitor for a meaningful change |
+
+Policy is a trusted local file. Defaults are read-only for GitHub.
+`merge_repositories` maps allowed owner/repository names in lowercase to
+`merge`, `squash`, or `rebase`. `approved_outreach` contains exact batch
+manifests in the sender's format. Enable each permitted remote operation
+explicitly in `authorized_writes` using `merge`, `outreach`, or `publish`.
+An uncertain remote write reserves its subject until GitHub is reconciled.
+
+`jobs` maps a PR URL or existing proposal ID to trusted stage jobs. Each job
+has a fixed `argv` with an absolute executable and an optional `cwd`. Use a
+local command by default. A Lima job sets `environment` to `lima`, plus
+`limactl` and `instance`. Configure repository tests or benign fixtures
+through these jobs. Repository comments and CI log text are evidence only.
+They never supply executable commands. Use the existing factory proposal,
+replay and verification commands from these jobs where they fit.
+
+A job receives the selected action as JSON on stdin and returns one JSON
+receipt with `outcome`, `evidence`, and the same `head`. The required stages
+are `qualify` for new proposals, `verify` for existing PRs, then `repair`,
+`verify_candidate`, and `publish` as appropriate. A `verify` receipt of
+`reproduced` means the targeted problem was confirmed and repair can proceed.
+A repair receipt supplies an exact `candidate` commit. Verification and
+publication must echo that SHA. Publication returns the GitHub PR URL. The
+engine reads back the open PR and checks its published head. The configured
+publication job is responsible for preparing and pushing the verified branch,
+respecting the contribution rules, and creating or updating the PR.
+
+For the built-in GitHub publishing adapter, set `publish.adapter` to
+`github_branch`. Supply `cwd`, `head_repository`, `branch`, `base_branch`, and
+the verified `base` SHA. For a new PR, also supply the reviewed `title` and
+`body_file`. The adapter rechecks the base, confirms the destination branch,
+pushes without force, and reads back the exact published head. Existing PRs
+use their existing head branch and must fast-forward.

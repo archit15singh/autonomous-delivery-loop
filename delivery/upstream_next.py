@@ -100,7 +100,7 @@ def project(board, proposals, previous, now, holds=(), deferrals=None):
             owner, action = "blocked", deferred["evidence"]
         items.append({"id": row["url"], "kind": "pull_request", "repository": row["repository"],
                       "state": state, "owner": owner, "next": action, "head": row["head"],
-                      "merge_commit": row.get("merge_commit"),
+                      "merge_commit": row.get("merge_commit"), "base": row.get("base"),
                       "signal": signal, "tier": tier,
                       "evidence": evidence, "comments": comments, "runnable": eligible and owner == "contributor"})
     for item in proposals.values():

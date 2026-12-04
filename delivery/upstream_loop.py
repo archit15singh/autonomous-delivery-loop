@@ -1,0 +1,333 @@
+"""Choose and execute a bounded delivery action from the current campaign evidence."""
+
+import argparse
+from datetime import datetime, timezone
+import fcntl
+import json
+import re
+from pathlib import Path
+import subprocess
+from urllib.parse import quote
+
+from .github import PR_URL, gh_json
+from .revisions import FULL_REVISION
+from .upstream_actions import digest
+from .upstream_ci import FAILED, inspect_pr
+from .upstream_next import pr_evidence, read, write
+from .upstream_outreach import send
+
+REPAIR_SIGNALS = {
+    "investigate_failure", "resolve_conflicts", "check_branch_update",
+    "inspect_review_feedback", "inspect_discussion", "inspect_missing_evidence",
+}
+RECIPE_OUTCOMES = {
+    "qualify": {"qualified", "no_candidate", "blocked"},
+    "verify": {"verified", "reproduced", "blocked"},
+    "repair": {"candidate", "blocked"},
+    "verify_candidate": {"verified", "blocked"},
+    "publish": {"published", "blocked"},
+}
+WRITE_STAGES = {"publish", "outreach", "merge"}
+
+
+def decision(item, action, *, owner="loop", reason, recipe=None, candidate=None, batch=None):
+    result = {"id": item["id"], "action": action, "owner": owner, "reason": reason,
+              "head": item.get("head"), "base": item.get("base"), "signal": item.get("signal"),
+              "evidence": item.get("evidence"), "repository": item.get("repository")}
+    if recipe:
+        result["recipe"] = recipe
+    if candidate:
+        result["candidate"] = candidate
+    if batch:
+        result["batch"] = batch
+    result["key"] = digest(result)
+    return result
+
+
+def route(item, policy, history, batches):
+    """Return the next stage and owner using receipts for the current evidence only."""
+    subject = item["id"]
+    signal = item.get("signal")
+    recipe = policy.get("jobs", {}).get(subject, {})
+    previous = [row for row in history.values()
+                if all(row["decision"].get(key) == item.get(key)
+                       for key in ("id", "head", "base", "evidence", "signal"))]
+    done = {row["decision"]["action"]: row.get("result") or {"outcome": "uncertain"}
+            for row in previous}
+    options = {"recipe": recipe} if recipe else {}
+
+    if item.get("state") in {"held", "merged", "closed", "abandoned", "backburner"}:
+        return decision(item, "monitor", owner="monitor", reason=item["next"])
+    if item["owner"] == "blocked" or (item["owner"] == "user" and item["kind"] == "pull_request"):
+        return decision(item, "monitor", owner=item["owner"], reason=item["next"])
+    if item["kind"] == "proposal" and item["owner"] == "monitor":
+        return decision(item, "monitor", owner=item["owner"], reason=item["next"])
+
+    if signal in {"await_maintainer_review", "await_approval"}:
+        batch = batches.get(subject)
+        if batch:
+            return decision(item, "outreach", reason="Send the approved request after live deduplication.",
+                            batch=batch)
+        return decision(item, "monitor", owner="maintainer", reason=item["next"])
+    if signal == "await_maintainer_merge":
+        repo = (item.get("repository") or "").casefold()
+        if repo in policy.get("merge_repositories", {}):
+            return decision(item, "merge", reason="Merge a clean PR on its verified current head.")
+        return decision(item, "monitor", owner="maintainer", reason=item["next"])
+
+    ci_failed = signal == "investigate_failure"
+    if ci_failed and "analyze_ci" not in done:
+        return decision(item, "analyze_ci", reason="Collect failed check evidence for the exact head.")
+    if ci_failed and done["analyze_ci"]["outcome"] == "external_gate":
+        return decision(item, "monitor", owner="user", reason=done["analyze_ci"]["reason"])
+    if item["kind"] == "proposal" and item.get("state") in {"published", "dropped"}:
+        return decision(item, "monitor", owner="monitor", reason=item["next"])
+    if item["kind"] != "proposal" and signal not in REPAIR_SIGNALS:
+        return decision(item, "monitor", owner=item["owner"], reason=item["next"])
+    if not recipe:
+        return decision(item, "configure_job", owner="operator",
+                        reason="Choose a trusted verification or implementation job for this subject.")
+
+    if item["kind"] == "proposal" and "qualify" not in done:
+        stage = "qualify"
+    elif item["kind"] == "proposal" and done["qualify"]["outcome"] != "qualified":
+        stage = "monitor"
+    elif item["kind"] == "pull_request" and "verify" not in done:
+        stage = "verify"
+    elif item["kind"] == "pull_request" and done["verify"]["outcome"] != "reproduced":
+        stage = "monitor"
+    elif "repair" not in done:
+        stage = "repair"
+    elif done["repair"]["outcome"] != "candidate":
+        stage = "monitor"
+    elif "verify_candidate" not in done:
+        stage = "verify_candidate"
+    elif done["verify_candidate"]["outcome"] == "verified" and "publish" not in done:
+        stage = "publish"
+    else:
+        stage = "monitor"
+
+    candidate = done.get("repair", {}).get("candidate")
+    if stage == "monitor":
+        return decision(item, stage, owner="monitor", reason="The current evidence has a recorded outcome.")
+    if stage not in recipe:
+        return decision(item, "configure_job", owner="operator", reason=f"No trusted {stage} job is configured.")
+    return decision(item, stage, reason=f"Run the configured {stage} job.", candidate=candidate, **options)
+
+
+def plan(state, policy, report, history):
+    entries = read(state / "engagement-holds.json", [])
+    holds = {(entry.get("repository") or entry["organization"]).casefold()
+             for entry in entries if entry["state"] == "do_not_engage"}
+    holds.add("https://github.com/nektos/act/pull/6265")
+    batches = {batch["pull_requests"][0]: batch for batch in policy.get("approved_outreach", [])}
+    uncertain = {row["decision"]["id"] for row in history.values()
+                 if "result" not in row and row["decision"]["action"] in WRITE_STAGES}
+    results = []
+    for item in report["items"]:
+        if item["kind"] == "proposal":
+            item = {**item, "evidence": digest([item["state"], item.get("history", [])])}
+        repo = item["repository"].casefold()
+        if {repo, repo.split("/")[0], item["id"].casefold()} & holds:
+            result = decision(item, "monitor", owner="monitor", reason="Standing engagement hold.")
+        else:
+            result = route(item, policy, history, batches)
+        if item["id"] in uncertain and result["action"] in WRITE_STAGES:
+            result.update(owner="operator", reason="Reconcile the previous write attempt with GitHub.")
+        elif result["key"] in history and result["owner"] == "loop":
+            result.update(owner="monitor", reason="This exact decision already has an execution attempt.")
+        if (result["action"] in WRITE_STAGES and result["owner"] == "loop"
+                and result["action"] not in policy.get("authorized_writes", [])):
+            result.update(owner="operator", reason="This remote operation needs policy authorization.")
+        results.append(result)
+    rank = {"merge": 0, "publish": 1, "analyze_ci": 2, "verify_candidate": 3,
+            "outreach": 4, "verify": 5, "repair": 6, "qualify": 7}
+    return sorted(results, key=lambda row: (row["owner"] != "loop", rank.get(row["action"], 99)))
+
+
+def inspect(action):
+    subject = action["id"]
+    repo, number = PR_URL.fullmatch(subject).groups()
+    live = inspect_pr(subject, repo, number, review=True)
+    if live["state"] != "OPEN" or live["draft"] or live["head"] != action["head"]:
+        raise ValueError("The live pull request changed. Refresh the queue.")
+    review = live.get("review", {})
+    normalized = {**live, "ci_action": live["action"], "checks": live["signals"],
+                  "base": review.get("base_tip")}
+    if action.get("base") and action["base"] != review.get("base_tip"):
+        raise ValueError("The upstream base changed after planning. Refresh the queue.")
+    if action["evidence"] and pr_evidence(normalized) != action["evidence"]:
+        raise ValueError("PR evidence changed after planning. Refresh the queue.")
+    return live
+
+
+def run_recipe(action, timeout):
+    recipe = action["recipe"][action["action"]]
+    argv = recipe["argv"]
+    if (not isinstance(argv, list) or not argv or any(not isinstance(arg, str) for arg in argv)
+            or not Path(argv[0]).is_absolute()):
+        raise ValueError("Trusted jobs need a fixed argument vector with an absolute executable")
+    environment = recipe.get("environment", "local")
+    if environment == "lima":
+        vm = recipe["instance"]
+        executable = Path(recipe["limactl"])
+        if not executable.is_absolute() or not vm or vm.startswith("-"):
+            raise ValueError("Lima jobs need an absolute limactl and trusted instance name")
+        argv = [str(executable), "shell", vm, "--", *argv]
+    elif environment != "local":
+        raise ValueError("Unsupported job execution environment")
+    result = subprocess.run(argv, input=json.dumps(action), capture_output=True, text=True,
+                            cwd=recipe.get("cwd"), timeout=timeout, check=True)
+    receipt = json.loads(result.stdout)
+    if (receipt.get("outcome") not in RECIPE_OUTCOMES[action["action"]]
+            or not isinstance(receipt.get("evidence"), str) or not receipt["evidence"].strip()
+            or receipt.get("head") != action["head"]):
+        raise ValueError("Job result does not match the action and observed head")
+    if receipt["outcome"] == "candidate" and not FULL_REVISION.fullmatch(receipt.get("candidate", "")):
+        raise ValueError("Repair job did not provide an exact candidate revision")
+    if action.get("candidate") and receipt.get("candidate") != action["candidate"]:
+        raise ValueError("Job result does not match the verified candidate")
+    if receipt["outcome"] == "published":
+        url = PR_URL.fullmatch(receipt.get("url", ""))
+        if not url or url[1].casefold() != action["repository"].casefold():
+            raise ValueError("Publishing job did not return a PR in the intended repository")
+        remote = gh_json("pr", "view", receipt["url"], "--json", "headRefOid,state")
+        if remote != {"headRefOid": action["candidate"], "state": "OPEN"}:
+            raise ValueError("Published PR does not match the tested candidate")
+    return receipt
+
+
+def publish_branch(action):
+    """Push the tested commit to an authorized branch and reconcile the GitHub PR."""
+    job = action["recipe"]["publish"]
+    repo, fork, branch = action["repository"], job["head_repository"], job["branch"]
+    if not all(re.fullmatch(r"[\w.-]+/[\w.-]+", name) for name in (repo, fork)):
+        raise ValueError("Expected exact GitHub repository names")
+    candidate = action["candidate"]
+    base = job["base"]
+    if not FULL_REVISION.fullmatch(base) or not FULL_REVISION.fullmatch(candidate):
+        raise ValueError("Publication needs exact base and candidate revisions")
+
+    cwd = job["cwd"]
+    subprocess.run(["git", "check-ref-format", f"refs/heads/{branch}"], cwd=cwd, check=True)
+    subprocess.run(["git", "merge-base", "--is-ancestor", base, candidate], cwd=cwd, check=True)
+    base_tip = gh_json("api", f"repos/{repo}/commits/{quote(job['base_branch'], safe='')}")["sha"]
+    if base_tip != base:
+        raise ValueError("Upstream base moved after candidate verification")
+
+    url = action["id"] if action.get("head") else None
+    if url:
+        _, number = PR_URL.fullmatch(url).groups()
+        pr = gh_json("api", f"repos/{repo}/pulls/{number}")
+        if (pr["state"] != "open" or pr["draft"] or pr["head"]["sha"] != action["head"]
+                or pr["head"]["repo"]["full_name"].casefold() != fork.casefold()
+                or pr["head"]["ref"] != branch or pr["base"]["ref"] != job["base_branch"]):
+            raise ValueError("The configured publication branch does not match the open PR")
+        subprocess.run(["git", "merge-base", "--is-ancestor", action["head"], candidate],
+                       cwd=cwd, check=True)
+    else:
+        fork_repo = gh_json("api", f"repos/{fork}")
+        parent = (fork_repo.get("parent") or {}).get("full_name", "")
+        if fork.casefold() != repo.casefold() and parent.casefold() != repo.casefold():
+            raise ValueError("Publication head repository is not the configured base or its fork")
+        if not job["title"].strip() or not Path(job["body_file"]).read_text().strip():
+            raise ValueError("New PR needs a reviewed title and body file")
+
+    remote = f"git@github.com:{fork}.git"
+    ref = f"refs/heads/{branch}"
+    existing = subprocess.check_output(["git", "ls-remote", remote, ref], cwd=cwd,
+                                       text=True, timeout=30).split()
+    expected = action["head"] if url else None
+    if (existing[0] if existing else None) != expected:
+        raise ValueError("Publication branch changed or already exists")
+    subprocess.run(["git", "push", remote, f"{candidate}:{ref}"], cwd=cwd, timeout=60, check=True)
+
+    if not url:
+        head_ref = branch if fork.casefold() == repo.casefold() else f"{fork.split('/')[0]}:{branch}"
+        url = subprocess.check_output(
+            ["gh", "pr", "create", "-R", repo, "--base", job["base_branch"], "--head", head_ref,
+             "--title", job["title"], "--body-file", job["body_file"]],
+            text=True, timeout=60,
+        ).strip()
+    result = gh_json("pr", "view", url, "--json", "state,headRefOid")
+    if result != {"state": "OPEN", "headRefOid": candidate}:
+        raise ValueError("GitHub did not confirm the verified published head")
+    return {"outcome": "published", "candidate": candidate, "evidence": url, "url": url}
+
+
+def execute(state, action, policy):
+    kind = action["action"]
+    if kind == "outreach":
+        return {"outcome": "posted", "evidence": send(state, action["batch"])}
+    live = inspect(action) if action.get("head") else None
+    if kind == "analyze_ci":
+        failures = [check for check in live["signals"] if check["state"] in FAILED]
+        if not failures:
+            raise ValueError("No failed checks remain on the current head")
+        if all(re.search(r"\bcla\b|claassistant|contributor license", check["name"], re.IGNORECASE)
+               for check in failures):
+            return {"outcome": "external_gate", "evidence": failures,
+                    "reason": "Contributor license agreement requires the author's action."}
+        return {"outcome": "analyzed", "evidence": failures}
+
+    if kind == "merge":
+        review = live["review"]
+        if review["action"] != "await_maintainer_merge" or review["merge_state"] != "CLEAN":
+            raise ValueError("The live PR is not cleared to merge")
+        permission = gh_json("repo", "view", action["repository"], "--json", "viewerPermission")
+        if permission.get("viewerPermission") not in {"ADMIN", "MAINTAIN", "WRITE"}:
+            raise ValueError("Authenticated account has no repository merge permission")
+        method = policy["merge_repositories"][action["repository"].casefold()]
+        if method not in {"merge", "squash", "rebase"}:
+            raise ValueError("Unsupported merge method")
+        subprocess.run(["gh", "pr", "merge", action["id"], "--" + method,
+                        "--match-head-commit", action["head"]], timeout=60, check=True)
+        result = gh_json("pr", "view", action["id"], "--json", "state,mergeCommit")
+        if result["state"] != "MERGED" or not result["mergeCommit"]:
+            raise ValueError("GitHub has not confirmed a merge commit")
+        return {"outcome": "merged", "evidence": result["mergeCommit"]["oid"]}
+
+    if kind == "publish" and action["recipe"]["publish"].get("adapter") == "github_branch":
+        return publish_branch(action)
+    return run_recipe(action, policy.get("timeout_seconds", 600))
+
+
+def cycle(state, policy, *, apply=False):
+    path = state / "autonomous-loop-receipts.json"
+    with (state / ".autonomous-loop.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        history = read(path, {})
+        focus = read(state / "focus.json", {})
+        if focus.get("review_at") and datetime.now(timezone.utc) >= datetime.fromisoformat(focus["review_at"]):
+            return {"selected": None, "applied": False, "reason": "Campaign cutoff reached."}
+        report = read(state / "next-steps.json", {"items": []})
+        actions = plan(state, policy, report, history)
+        write(state / "autonomous-loop-plan.json", actions)
+        selected = next((row for row in actions if row["owner"] == "loop"), None)
+        if not apply or selected is None:
+            return {"selected": selected, "applied": False}
+        receipt = {"decision": selected, "at": datetime.now(timezone.utc).isoformat()}
+        history[selected["key"]] = receipt
+        write(path, history)
+        receipt["result"] = execute(state, selected, policy)
+        write(path, history)
+        return {"selected": selected, "applied": True, "result": receipt["result"]}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("state", type=Path)
+    parser.add_argument("--policy", type=Path, required=True)
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--quiet", action="store_true")
+    args = parser.parse_args()
+    try:
+        result = cycle(args.state, json.loads(args.policy.read_text()), apply=args.apply)
+        if not args.quiet or result["applied"]:
+            print(json.dumps(result, indent=2))
+    except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()
