@@ -100,7 +100,7 @@ def project(board, proposals, previous, now, holds=(), deferrals=None):
             owner, action = "blocked", deferred["evidence"]
         items.append({"id": row["url"], "kind": "pull_request", "repository": row["repository"],
                       "state": state, "owner": owner, "next": action, "head": row["head"],
-                      "merge_commit": row.get("merge_commit"),
+                      "merge_commit": row.get("merge_commit"), "base": row.get("base"),
                       "signal": signal, "tier": tier,
                       "evidence": evidence, "comments": comments, "runnable": eligible and owner == "contributor"})
     for item in proposals.values():
@@ -198,9 +198,13 @@ def main():
                 record(state, args, now)
             proposals = read(state / "proposals.json", {})
             if args.command == "published":
-                for item in proposals.values():
-                    if item["state"] == "published":
-                        print(item["pr"])
+                urls = [item["pr"] for item in proposals.values() if item["state"] == "published"]
+                for receipt in read(state / "autonomous-loop-receipts.json", {}).values():
+                    result = receipt.get("result", {})
+                    if result.get("outcome") == "published" and PR_URL.fullmatch(result.get("url", "")):
+                        urls.append(result["url"])
+                for url in dict.fromkeys(urls):
+                    print(url)
                 return
             output = state / "next-steps.json"
             board = read(state / "queue.json", {})
