@@ -136,12 +136,15 @@ def main():
         parser.error("PR must be in the active queue and waiting for review or workflow approval")
     output = args.state / "reviewer-candidates.json"
     plan = args.state / "reviewer-outreach.json"
+    receipts_path = args.state / "outreach-receipts.json"
     if args.if_stale and not args.pr and output.exists() and plan.exists():
         cached = read(output, {})
         heads = {row["url"]: (row["head"], gate(row), row.get("updated_at")) for row in pending}
-        if time.time() - output.stat().st_mtime < 86400 and heads == {
+        if (time.time() - output.stat().st_mtime < 86400
+                and (not receipts_path.exists() or output.stat().st_mtime >= receipts_path.stat().st_mtime)
+                and heads == {
             url: (result["head"], result["gate"], result.get("updated_at")) for url, result in cached.items()
-        }:
+        }):
             return
     results = {}
     history = {}
@@ -172,7 +175,15 @@ def main():
         except ValueError as exc:
             parser.error(str(exc))
     if args.pr is None:
-        write(plan, outreach_batches(results))
+        from datetime import datetime, timezone
+        from .upstream_outreach import COOLDOWN
+        receipts = read(receipts_path, [])
+        attempted = {url for receipt in receipts for url in receipt["batch"]["pull_requests"]}
+        now = datetime.now(timezone.utc)
+        cooling = {receipt["batch"]["login"].casefold() for receipt in receipts
+                   if now - datetime.fromisoformat(receipt["at"]) < COOLDOWN}
+        batches = outreach_batches({url: result for url, result in results.items() if url not in attempted})
+        write(plan, [batch for batch in batches if batch["login"].casefold() not in cooling])
         write(output, results)
     print(json.dumps(results, indent=2))
 
