@@ -3,15 +3,13 @@
 import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-import fcntl
 import json
 import re
 from pathlib import Path, PurePosixPath
-import subprocess
 import time
 
 from .github import PR_URL, gh_json
-from .upstream_ci import REPO_AFFILIATION, inspect_pr
+from .upstream_ci import REPO_AFFILIATION
 from .upstream_next import read, write
 
 
@@ -156,24 +154,23 @@ def main():
                                **discover(repo, number, row["head"], history[repo])}
     if args.tag:
         repo, number = PR_URL.fullmatch(args.pr).groups()
-        with (args.state / ".reviewer-tag.lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            head = pending[0]["head"]
-            current = inspect_pr(args.pr, repo, number, review=True)
-            if current["head"] != head or gate(current) != gate(pending[0]):
-                parser.error("The PR or its review gate changed. Refresh the queue first.")
-            result = discover(repo, number, head)
-            login = next((candidate["login"] for candidate in result["candidates"]
-                          if candidate["login"].casefold() == args.tag.casefold()), None)
-            if result["already_tagged"] or result["review_requested"] or result["prior_mentions"] or login is None:
-                parser.error("Review outreach already exists or login lacks matching review evidence")
-            results[args.pr] = {"head": head, **result}
-            request = ("Would you be able to approve the held GitHub Actions runs?"
-                       if gate(pending[0]) == "await_approval"
-                       else "Would you be able to review this when you have time? The CI checks passed.")
-            body = (f"@{login} {request}\n"
-                    "<!-- delivery-proof-review-request -->")
-            subprocess.run(["gh", "pr", "comment", args.pr, "--body", body], check=True)
+        from .upstream_outreach import send
+        head = pending[0]["head"]
+        result = discover(repo, number, head)
+        login = next((candidate["login"] for candidate in result["candidates"]
+                      if candidate["login"].casefold() == args.tag.casefold()), None)
+        if login is None:
+            parser.error("Login lacks matching review evidence")
+        results[args.pr] = {"head": head, **result}
+        reason = gate(pending[0])
+        request = ("Would you be able to approve the held GitHub Actions runs?"
+                   if reason == "await_approval"
+                   else "Would you be able to review this when you have time? The CI checks passed.")
+        try:
+            send(args.state, {"login": login, "gate": reason, "pull_requests": [args.pr],
+                              "heads": {args.pr: head}, "body": f"@{login} {request}"})
+        except ValueError as exc:
+            parser.error(str(exc))
     if args.pr is None:
         write(plan, outreach_batches(results))
         write(output, results)
