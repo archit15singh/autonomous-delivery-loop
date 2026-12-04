@@ -10,6 +10,7 @@ import re
 from tempfile import NamedTemporaryFile
 
 from .github import PR_URL
+from .upstream_receipts import RECEIPT_FILE, published_urls
 
 PROPOSAL = {
     "candidate": "Identify a concrete issue and verify the need, contribution policy, and overlapping work.",
@@ -199,10 +200,7 @@ def main():
             proposals = read(state / "proposals.json", {})
             if args.command == "published":
                 urls = [item["pr"] for item in proposals.values() if item["state"] == "published"]
-                for receipt in read(state / "autonomous-loop-receipts.json", {}).values():
-                    result = receipt.get("result", {})
-                    if result.get("outcome") == "published" and PR_URL.fullmatch(result.get("url", "")):
-                        urls.append(result["url"])
+                urls.extend(published_urls(read(state / RECEIPT_FILE, {})))
                 for url in dict.fromkeys(urls):
                     print(url)
                 return
