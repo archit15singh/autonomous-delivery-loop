@@ -89,3 +89,47 @@ Two already-open upstream upgrades also passed native Clippy and all 39 Windows 
 At exact head `39cf7a3c64128c0bce7bc6378488a3e72ed65b80`, clicking Undo after delivery tells the user the prompt was already sent and preserves the draft. All 50 production-build browser cases and 69 focused tests passed. The hosted Strobe check matched 26 draft encodes per typing run on both sides. Cursor moves produced 5 and 6 encodes across the two baseline launches, so Strobe reported no exact comparison for that case. Timing remains unverified.
 
 [OpenCode #65314](https://github.com/anomalyco/opencode/pull/65314) · [Review replay](https://github.com/archit15singh/autonomous-delivery-loop/tree/a2cd92e2052dc03c18c1ab396955daa7fd217bdd/docs/evidence/opencode-64648) · [Strobe run](https://github.com/archit15singh/autonomous-delivery-loop/actions/runs/44869930492/job/136741952701)
+
+## Reviewer discovery
+
+The queue monitor refreshes `reviewer-candidates.json` when the active review-ready PRs or their heads change, and otherwise at most daily. Candidates are human repository affiliates who formally reviewed recently merged PRs in the same directories. The report includes the PRs and paths behind each suggestion.
+
+Run `python3 -m delivery.upstream_reviewers <state-dir> --pr <url>` for an up-to-date shortlist. Read the PR discussion and repository contribution guidance before reaching out. When maintainer outreach is appropriate, append `--tag <login>` to post one mention. The command rechecks the live head and review gate, and skips anyone already participating or mentioned. It refuses to post when a reviewer or team is already requested or when the harness has previously tagged someone.
+
+### Event-driven execution
+
+The queue keeps its ten active and twenty backburner slots. Readiness is
+computed independently for both tiers inside the campaign focus. New review
+feedback takes precedence over routine refreshes. Holds and out-of-focus
+entries stay observation-only. A deferral is tied to the head and evidence that
+caused it.
+
+The monitor refreshes the read-only board and records work in
+`upstream-events.json` in the campaign state directory. A stable PR head,
+action and evidence fingerprint produce one event. When no unhandled action
+remains, schedule one intake pass per campaign-local day, capped at one
+candidate. The campaign cutoff takes precedence over all other work.
+
+Set `DELIVERY_EVENT_RUNNER` to an authorized executable to consume events.
+The monitor passes the absolute state directory as the first argument and one
+JSON event on stdin. The runner must read the saved loop, revalidate the
+evidence and return one JSON object on stdout with `outcome` and `evidence`.
+Supported outcomes are `advanced`, `verified`, `decision`, `no_candidate` and
+`blocked`. The cutoff requires `verified`. Only the first three outcomes are
+printed by the monitor. Without a runner, the monitor writes the durable outbox
+for the supervising session. A failed runner leaves the event eligible for a
+retry. Revalidate external state on retry before performing any write.
+
+At cutoff, collect GitHub evidence with
+`python3 -m delivery.upstream_cutoff STATE --author LOGIN`. The command writes
+`cutoff-github.json` and verifies merge attribution and commit IDs separately
+from search. Reconcile the report with the queue for remaining gates and owners.
+Use `--preview` before the deadline to write a separate interim report.
+
+The monitor also refreshes `reviewer-candidates.json` and
+`reviewer-outreach.json` for active PRs waiting on review or workflow approval.
+It samples recent merged PRs once per repository, ranks reviewers with matching
+file areas, and uses recent merge actors as fallback evidence. Merge evidence
+does not establish workflow approval permissions. The outreach plan groups
+PRs by repository, gate and suggested contact. Existing requests and mentions
+suppress duplicate outreach. The default monitor only generates the plan.

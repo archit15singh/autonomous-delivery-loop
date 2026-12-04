@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timezone
 import fcntl
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -48,30 +49,60 @@ def write(path, data):
     Path(tmp.name).replace(path)
 
 
+def pr_evidence(row):
+    review = row.get("review", {})
+    evidence = {
+        "reviews": sorted(map(lambda item: json.dumps(item, sort_keys=True), review.get("reviews", []))),
+        "threads": sorted(map(lambda item: json.dumps(item, sort_keys=True), review.get("unresolved_threads", []))),
+        "comments": sorted(map(lambda item: json.dumps(item, sort_keys=True), review.get("recent_affiliated_comments", []))),
+        "checks": sorted((item["name"], item["state"]) for item in row.get("checks", [])),
+    }
+    signal = review.get("action") or row.get("ci_action")
+    if signal in {"check_branch_update", "resolve_conflicts"} and row.get("base"):
+        evidence["base"] = row["base"]
+    return sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
+
+
 def project(board, proposals, previous, now, holds=(), deferrals=None):
     items = []
     deferrals = deferrals or {}
+    focus = {r["repository"].casefold() for r in board.get("focus", {}).get("repositories", [])}
+    held = set(holds)
+    prior = {item["id"]: item for item in previous.get("items", [])}
     for row in board["pull_requests"]:
         tier = row["tier"]
         signal = row.get("review", {}).get("action") or row.get("ci_action")
         state, owner, action = PR_ACTIONS.get(
             signal, ("inspect", "contributor", "Inspect the latest evidence and identify the next blocker.")
         )
-        if tier != "active":
+        repo = row["repository"].casefold()
+        eligible = tier in {"active", "backburner"} and (
+            not focus or repo in focus
+        ) and not {repo, repo.split("/")[0], row["url"].casefold()} & held
+        evidence = pr_evidence(row)
+        comments = sorted(item["url"] for item in row.get("review", {}).get("recent_affiliated_comments", []))
+        before = prior.get(row["url"], {})
+        comment_action = bool(before) and bool(set(comments) - set(before.get("comments", comments)))
+        if comments and (comment_action or before.get("signal") == "inspect_discussion"):
+            if owner != "contributor":
+                signal = "inspect_discussion"
+                state, owner, action = ("discussion", "contributor",
+                                        "Read the full discussion and triage the maintainer comment.")
+        if not eligible:
             state = row["state"].lower() if tier == "terminal" else tier
             owner = "monitor"
             action = ("Record the terminal outcome; verify the merge commit when applicable."
                       if tier == "terminal" else "Observe only under the current queue policy.")
         deferred = deferrals.get(row["url"])
-        if (tier == "active" and deferred and deferred["head"] == row["head"]
-                and deferred["signal"] == signal):
+        if (eligible and deferred and deferred["head"] == row["head"]
+                and deferred["signal"] == signal
+                and deferred.get("fingerprint", evidence) == evidence):
             owner, action = "blocked", deferred["evidence"]
         items.append({"id": row["url"], "kind": "pull_request", "repository": row["repository"],
                       "state": state, "owner": owner, "next": action, "head": row["head"],
                       "merge_commit": row.get("merge_commit"),
                       "signal": signal, "tier": tier,
-                      "runnable": tier == "active" and owner == "contributor"})
-    focus = {r["repository"].casefold() for r in board.get("focus", {}).get("repositories", [])}
+                      "evidence": evidence, "comments": comments, "runnable": eligible and owner == "contributor"})
     for item in proposals.values():
         state = item["state"]
         repo = item["repository"].casefold()
@@ -87,7 +118,6 @@ def project(board, proposals, previous, now, holds=(), deferrals=None):
         items.append({**item, "kind": "proposal", "owner": owner, "next": action,
                       "runnable": allowed and state in PROPOSAL and owner == "contributor"})
     items.sort(key=lambda item: (not item["runnable"], item["kind"] != "pull_request"))
-    prior = {item["id"]: item for item in previous.get("items", [])}
     changes = [{"id": item["id"], "from": prior.get(item["id"], {}).get("state"),
                 "to": item["state"]} for item in items if item != prior.get(item["id"])]
     return {"observed_at": now, "items": items, "changes": changes}
@@ -95,16 +125,19 @@ def project(board, proposals, previous, now, holds=(), deferrals=None):
 
 def select_next(report, *, allow_publish=False):
     """Pick existing PR work first, then advance the most mature eligible proposal."""
+    prs = []
     proposals = []
     for item in report["items"]:
         if item["kind"] == "pull_request":
             if item["runnable"]:
-                return item
+                prs.append(item)
             continue
         if item["runnable"] or (
             allow_publish and item["state"] == "ready" and item["owner"] == "user"
         ):
             proposals.append(item)
+    if prs:
+        return min(prs, key=lambda item: item["signal"] not in {"inspect_review_feedback", "inspect_discussion"})
     return max(proposals, key=lambda item: list(PROPOSAL).index(item["state"]), default=None)
 
 
@@ -177,12 +210,14 @@ def main():
                 row = next((row for row in board["pull_requests"] if row["url"] == args.id), None)
                 proposal = proposals.get(args.id)
                 details = {"at": now, "evidence": args.evidence}
-                if row and row["tier"] == "active":
-                    details.update(head=row["head"], signal=row.get("review", {}).get("action") or row.get("ci_action"))
+                if row and row["tier"] in {"active", "backburner"}:
+                    current = next(item for item in project(board, {}, read(output, {}), now)["items"]
+                                   if item["id"] == args.id)
+                    details.update(head=current["head"], fingerprint=current["evidence"], signal=current["signal"])
                 elif proposal and proposal["state"] in PROPOSAL:
                     details.update(proposal_state=proposal["state"], transition_at=proposal["history"][-1]["at"])
                 else:
-                    raise ValueError("Can only defer an active PR or an unpublished proposal")
+                    raise ValueError("Can only defer an active or backburner PR or an unpublished proposal")
                 deferrals[args.id] = details
                 write(path, deferrals)
             elif args.command == "clear":

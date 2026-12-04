@@ -1,0 +1,184 @@
+"""Find evidence-backed contacts for active PRs awaiting review or CI approval."""
+
+import argparse
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+import fcntl
+import json
+import re
+from pathlib import Path, PurePosixPath
+import subprocess
+import time
+
+from .github import PR_URL, gh_json
+from .upstream_ci import REPO_AFFILIATION, inspect_pr
+from .upstream_next import read, write
+
+
+def pages(endpoint):
+    return [
+        row
+        for page in gh_json("api", "--paginate", "--slurp", endpoint)
+        for row in page
+    ]
+
+
+def areas(files):
+    return {str(PurePosixPath(row["filename"]).parent) for row in files}
+
+
+GATES = {"await_maintainer_review", "await_approval"}
+
+
+def gate(row):
+    return (row.get("review") or {}).get("action") or row.get("ci_action")
+
+
+def repository_history(repo):
+    recent = gh_json("pr", "list", "-R", repo, "--state", "merged", "--limit", "15",
+                     "--json", "number,url,mergedAt,mergedBy,author")
+
+    def inspect(pr):
+        endpoint = f"repos/{repo}/pulls/{pr['number']}"
+        return pr, areas(pages(f"{endpoint}/files")), pages(f"{endpoint}/reviews")
+
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        return list(workers.map(inspect, recent))
+
+
+def discover(repo, number, head, history=None):
+    endpoint = f"repos/{repo}/pulls/{number}"
+    target = gh_json("api", endpoint)
+    if target["state"] != "open" or target["draft"] or target["head"]["sha"] != head:
+        raise ValueError("The PR changed. Refresh the queue first.")
+    files = areas(pages(f"{endpoint}/files"))
+    discussion = (
+        pages(f"{endpoint}/reviews")
+        + pages(f"{endpoint}/comments")
+        + pages(f"repos/{repo}/issues/{number}/comments")
+    )
+    excluded = {target["user"]["login"].casefold()}
+    excluded.update(user["login"].casefold() for user in target["requested_reviewers"])
+    excluded.update(row["user"]["login"].casefold() for row in discussion if row.get("user"))
+    for row in discussion:
+        excluded.update(re.findall(r"(?<![\w@])@([a-z0-9-]+)", (row.get("body") or "").casefold()))
+    evidence = defaultdict(list)
+    if history is None:
+        history = repository_history(repo)
+    for pr, related_files, reviews in history:
+        overlap = sorted(files & related_files)
+        participants = defaultdict(set)
+        for row in reviews:
+            user = row.get("user")
+            if (overlap and user and user["type"] == "User"
+                    and row["author_association"] in REPO_AFFILIATION
+                    and row["state"] in {"APPROVED", "CHANGES_REQUESTED", "COMMENTED"}):
+                participants[user["login"]].add("review")
+        merger = pr.get("mergedBy") or {}
+        if merger.get("login") and merger["login"].casefold() != "github-actions" and not merger.get("is_bot"):
+            participants[merger["login"]].add("merge")
+        for login, roles in participants.items():
+            if login.casefold() not in excluded and not login.endswith("[bot]"):
+                evidence[login].append({"url": pr["url"], "merged_at": pr["mergedAt"],
+                                        "areas": overlap, "roles": sorted(roles)})
+    tagged = any("<!-- delivery-proof-review-request -->" in (row.get("body") or "")
+                 for row in discussion)
+    candidates = [
+        {"login": login, "evidence": sorted(rows, key=lambda row: row["merged_at"], reverse=True)}
+        for login, rows in evidence.items()
+    ]
+    candidates.sort(key=lambda row: row["login"].casefold())
+    candidates.sort(key=lambda row: (
+        sum(bool(pr["areas"]) and "review" in pr["roles"] for pr in row["evidence"]),
+        sum(bool(pr["areas"]) for pr in row["evidence"]),
+        len(row["evidence"]), row["evidence"][0]["merged_at"]), reverse=True)
+    return {
+        "already_tagged": tagged,
+        "prior_mentions": sorted({login for row in discussion for login in
+                                   re.findall(r"(?<![\w@])@([a-z0-9-]+)",
+                                              (row.get("body") or "").casefold())}),
+        "review_requested": bool(target["requested_reviewers"] or target["requested_teams"]),
+        "candidates": candidates,
+    }
+
+
+def outreach_batches(results):
+    batches = defaultdict(list)
+    for url, result in results.items():
+        if (result["already_tagged"] or result["review_requested"]
+                or result["prior_mentions"] or not result["candidates"]):
+            continue
+        login = result["candidates"][0]["login"]
+        repo, _ = PR_URL.fullmatch(url).groups()
+        batches[repo, result["gate"], login].append(url)
+    return [{"repository": repo, "gate": reason, "login": login, "pull_requests": urls}
+            for (repo, reason, login), urls in batches.items()]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("state", type=Path)
+    parser.add_argument("--pr")
+    parser.add_argument("--if-stale", action="store_true", help="Reuse a report for 24 hours on the same heads")
+    parser.add_argument("--tag", metavar="LOGIN", help="Post one reviewer mention on --pr")
+    args = parser.parse_args()
+    if args.tag and not args.pr:
+        parser.error("--tag requires --pr")
+    board = read(args.state / "queue.json", {"pull_requests": []})
+    holds = read(args.state / "engagement-holds.json", [])
+    held = {value.casefold() for hold in holds if hold["state"] == "do_not_engage"
+            for value in (hold.get("repository"), hold.get("organization")) if value}
+    pending = [
+        row for row in board["pull_requests"]
+        if row["tier"] == "active" and gate(row) in GATES
+        and not held.intersection({row["repository"].casefold(), row["repository"].split("/")[0].casefold()})
+        and (args.pr is None or row["url"] == args.pr)
+    ]
+    if args.pr and not pending:
+        parser.error("PR must be in the active queue and waiting for review or workflow approval")
+    output = args.state / "reviewer-candidates.json"
+    plan = args.state / "reviewer-outreach.json"
+    if args.if_stale and not args.pr and output.exists() and plan.exists():
+        cached = read(output, {})
+        heads = {row["url"]: (row["head"], gate(row), row.get("updated_at")) for row in pending}
+        if time.time() - output.stat().st_mtime < 86400 and heads == {
+            url: (result["head"], result["gate"], result.get("updated_at")) for url, result in cached.items()
+        }:
+            return
+    results = {}
+    history = {}
+    for row in pending if not args.tag else []:
+        repo, number = PR_URL.fullmatch(row["url"]).groups()
+        if repo not in history:
+            history[repo] = repository_history(repo)
+        results[row["url"]] = {"head": row["head"], "gate": gate(row),
+                               "updated_at": row.get("updated_at"),
+                               **discover(repo, number, row["head"], history[repo])}
+    if args.tag:
+        repo, number = PR_URL.fullmatch(args.pr).groups()
+        with (args.state / ".reviewer-tag.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            head = pending[0]["head"]
+            current = inspect_pr(args.pr, repo, number, review=True)
+            if current["head"] != head or gate(current) != gate(pending[0]):
+                parser.error("The PR or its review gate changed. Refresh the queue first.")
+            result = discover(repo, number, head)
+            login = next((candidate["login"] for candidate in result["candidates"]
+                          if candidate["login"].casefold() == args.tag.casefold()), None)
+            if result["already_tagged"] or result["review_requested"] or result["prior_mentions"] or login is None:
+                parser.error("Review outreach already exists or login lacks matching review evidence")
+            results[args.pr] = {"head": head, **result}
+            request = ("Would you be able to approve the held GitHub Actions runs?"
+                       if gate(pending[0]) == "await_approval"
+                       else "Would you be able to review this when you have time? The CI checks passed.")
+            body = (f"@{login} {request}\n"
+                    "<!-- delivery-proof-review-request -->")
+            subprocess.run(["gh", "pr", "comment", args.pr, "--body", body], check=True)
+    if args.pr is None:
+        write(plan, outreach_batches(results))
+        write(output, results)
+    print(json.dumps(results, indent=2))
+
+
+if __name__ == "__main__":
+    main()

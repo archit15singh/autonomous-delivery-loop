@@ -56,6 +56,7 @@ query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
       headRefOid
+      baseRef { target { oid } }
       author { login }
       latestReviews(first: 100) {
         nodes {
@@ -158,6 +159,7 @@ def inspect_reviews(repo, number, pr, record):
             and review_participant(item, pr_author) == "human")
     ]
     return {"decision": pr["reviewDecision"], "merge_state": pr["mergeStateStatus"],
+            "base_tip": ((first.get("baseRef") or {}).get("target") or {}).get("oid"),
             "mergeable": pr["mergeable"], "reviews": reviews, "unresolved_threads": threads,
             "recent_affiliated_comments": discussion,
             "action": review_action(record, pr, threads)}
