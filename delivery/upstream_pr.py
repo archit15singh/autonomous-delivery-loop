@@ -13,7 +13,7 @@ def markdown_text(text):
     return escape(" ".join(text.split()), quote=False).replace("|", r"\|").replace("@", "&#64;")
 
 
-def prepare(repo, contract, template, evidence_url, output, *, browser=None, realm_template=None):
+def prepare(repo, contract, template, evidence_url, output, *, browser=None, realm_template=None, expected_candidate=None):
     parsed = urlsplit(evidence_url)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
         or any(c.isspace() or c in "<>" for c in evidence_url)):
@@ -34,14 +34,15 @@ def prepare(repo, contract, template, evidence_url, output, *, browser=None, rea
         proof = browser_proof.capture(browser, head=candidate, base=plan["base"])
         if not proof.passed:
             raise ValueError("the browser primary and control checks must pass")
-    head = git("rev-parse", "HEAD", cwd=repo).decode().strip()
+    head = expected_candidate or git("rev-parse", "HEAD", cwd=repo).decode().strip()
     if head != candidate:
         raise ValueError("the local checkout must be at the proposed PR head")
     receipt = replay(repo, contract, output, require_readiness=True, realm_template=realm_template)
     (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     if receipt["verdict"] != "verified":
         return receipt
-    if receipt["candidate"] != head or git("rev-parse", "HEAD", cwd=repo).decode().strip() != head:
+    if (receipt["candidate"] != head or
+            (expected_candidate is None and git("rev-parse", "HEAD", cwd=repo).decode().strip() != head)):
         raise ValueError("the proposed PR head changed during verification")
 
     if proof is not None:

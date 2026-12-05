@@ -49,6 +49,26 @@ class TestRealmTests(unittest.TestCase):
                 run(state, action)
         prepare.assert_not_called()
 
+    @patch("delivery.upstream_realm_jobs.repair")
+    def test_realm_repair_requires_failure_evidence_for_the_same_revision(self, repair):
+        with tempfile.TemporaryDirectory() as root:
+            state = Path(root)
+            contract = state / "contract.json"
+            contract.write_text(json.dumps({"revision": BASE}))
+            job = {"adapter": "test_realm", "repo": root, "contract": str(contract), "revision": BASE}
+            action = {"action": "repair", "head": None, "key": "repair", "recipe": {"repair": job},
+                      "proof": {"backend": "lima", "outcome": "reproduced", "revision": CANDIDATE}}
+            with self.assertRaisesRegex(ValueError, "same revision"):
+                run(state, action)
+            repair.assert_not_called()
+            def complete(repo, plan, output, template):
+                output.mkdir()
+                return {"candidate": CANDIDATE}
+
+            repair.side_effect = complete
+            action["proof"]["revision"] = BASE
+            self.assertEqual(run(state, action)["candidate"], CANDIDATE)
+
     def test_host_results_do_not_satisfy_the_new_vm_gate(self):
         item = {"id": "proposal:fixture", "kind": "proposal", "repository": "example/repo",
                 "owner": "contributor", "state": "qualified", "next": "Reproduce."}

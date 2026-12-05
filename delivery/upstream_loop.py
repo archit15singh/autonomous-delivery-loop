@@ -97,7 +97,7 @@ def route(item, policy, done, batches):
                         reason="Choose a trusted verification or implementation job for this subject.")
 
     observed = dict(done)
-    for phase in ("verify", "verify_candidate"):
+    for phase in ("verify", "repair", "verify_candidate"):
         if (recipe.get(phase, {}).get("adapter") == "test_realm"
                 and observed.get(phase, {}).get("backend") != "lima"):
             observed.pop(phase, None)

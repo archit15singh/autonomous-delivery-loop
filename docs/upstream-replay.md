@@ -131,9 +131,10 @@ to the HTTPS evidence destination before linking them in a PR.
 
 ### Use the realm in the campaign loop
 
-After qualification, set the subject's `verify` and `verify_candidate` jobs
-in `autonomous-loop-policy.json`. Use absolute paths and an optional
-`template` for the reviewed Lima YAML.
+After qualification, set the subject's `verify`, `repair` and
+`verify_candidate` jobs in `autonomous-loop-policy.json`. Use absolute paths
+and an optional `template` for the reviewed Lima YAML. Keep the existing
+writer job if it already produces the scoped repair.
 
 ```json
 {
@@ -141,6 +142,12 @@ in `autonomous-loop-policy.json`. Use absolute paths and an optional
     "adapter": "test_realm",
     "repo": "/path/to/checkout",
     "contract": "/path/to/reproduction.json",
+    "revision": "<full observed SHA for an issue without a PR>"
+  },
+  "repair": {
+    "adapter": "test_realm",
+    "repo": "/path/to/checkout",
+    "contract": "/path/to/repair.json",
     "revision": "<full observed SHA for an issue without a PR>"
   },
   "verify_candidate": {
@@ -155,9 +162,16 @@ in `autonomous-loop-policy.json`. Use absolute paths and an optional
 ```
 
 The verify phase requires the reported failure and hands its receipt path to
-the repair job in `proof.evidence`. Candidate verification uses the exact
-local candidate and the observed base, and accepts an optional
-`browser_proof` for UI contracts. Attempts live under `realm-runs/` in the
+the repair job in `proof.evidence`. A realm repair contract supplies
+`revision`, `allowed_paths`, `command`, `contains`, a commit `message`
+and optional `setup` and `timeout_seconds`. The reviewed command edits
+within a fresh guest and must exit successfully with its expected signal.
+ADL checks the patch's scope again on the host and creates the candidate in
+Git without moving a branch or touching the working tree. Configure the
+host Git author identity first. Candidate verification uses that exact
+commit and the observed base. Omit `candidate` from the loop's readiness
+contract to let the loop fill it with the committed result. Supply an
+optional `browser_proof` for UI contracts. Attempts live under `realm-runs/` in the
 campaign directory. The authorized `github_branch` publisher uses the
 generated body for a new PR. For an existing PR, enable
 `post_realm_evidence` on its publication job and in `authorized_writes` to

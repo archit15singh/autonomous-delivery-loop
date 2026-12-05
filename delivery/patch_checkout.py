@@ -1,6 +1,8 @@
 """Collect the changes a local writer made against an exact revision."""
 from contextlib import contextmanager
+import os
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 
 from .local_codex import require_success, run_codex
@@ -35,3 +37,19 @@ def write_patch(repo, revision, task, allowed, *, events, model, timeout, subage
                            events=events, role="writer", subagents=subagents)
         require_success(status, timeout, events)
         return collect_patch(checkout, revision, allowed)
+
+
+def commit_patch(repo, revision, patch, allowed, message):
+    with TemporaryDirectory(prefix="adl-repair-index-") as folder:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(folder) / "index")}
+        def call(*args, **options):
+            return subprocess.check_output(["git", *args], cwd=repo, env=env, **options)
+
+        call("read-tree", revision)
+        call("apply", "--cached", "--binary", "-", input=patch)
+        changed = call("diff", "--cached", "--no-renames", "--name-only", "-z", revision).decode().split("\0")[:-1]
+        check_scope(changed, allowed)
+        if not changed:
+            raise ValueError("repair patch has no change")
+        tree = call("write-tree").decode().strip()
+    return git("commit-tree", tree, "-p", revision, "-m", message, cwd=repo).decode().strip()

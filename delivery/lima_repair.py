@@ -1,15 +1,13 @@
 """Run one local Codex repair on verified product failure and replay the result."""
 import json
-import os
 from pathlib import Path
 import subprocess
-from tempfile import TemporaryDirectory
 
-from .revisions import check_candidate, check_scope, git
+from .revisions import check_candidate
 from .factory_definition import running_definition
 from .run_state import lock, record
 from .lima_pilot import run
-from .patch_checkout import write_patch
+from .patch_checkout import commit_patch, write_patch
 from .runtime_checks import CONTRACT, ROOT, RUNTIME_ERRORS
 from .verify import Contract
 
@@ -34,20 +32,7 @@ def prompt(contract, receipt):
 
 
 def repaired_commit(revision, patch, allowed):
-    with TemporaryDirectory(prefix="adl-repair-index-") as folder:
-        env = {**os.environ, "GIT_INDEX_FILE": str(Path(folder) / "index")}
-        def call(*args, **options):
-            return subprocess.check_output(["git", *args], cwd=ROOT, env=env, **options)
-
-        call("read-tree", revision)
-        call("apply", "--cached", "--binary", "-", input=patch)
-        changed = call("diff", "--cached", "--no-renames", "--name-only", "-z", revision).decode().split("\0")[:-1]
-        check_scope(changed, allowed)
-        if not changed:
-            raise ValueError("repair patch has no change")
-        tree = call("write-tree").decode().strip()
-    return git("commit-tree", tree, "-p", revision, "-m", "fix: repair verified Lima pilot failure",
-               cwd=ROOT).decode().strip()
+    return commit_patch(ROOT, revision, patch, allowed, "fix: repair verified Lima pilot failure")
 
 
 def repair(state, revision, *, model=None, timeout=180, browser=False):
