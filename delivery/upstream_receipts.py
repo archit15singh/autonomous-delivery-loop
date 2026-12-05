@@ -19,13 +19,18 @@ class ReceiptHistory:
         self._attempted = receipts.keys()
         self._outcomes = {}
         self._unresolved_writes = set()
+        self._interrupted = {}
         for receipt in receipts.values():
             decision = receipt["decision"]
             action = decision["action"]
             outcomes = self._outcomes.setdefault(evidence_key(decision), {})
-            outcomes[action] = receipt.get("result") or {"outcome": "uncertain"}
-            if action in WRITE_STAGES and "result" not in receipt:
+            result = receipt.get("result")
+            if action in WRITE_STAGES and not result:
                 self._unresolved_writes.add(decision["id"])
+            elif not result or result.get("outcome") == "interrupted":
+                self._interrupted[(evidence_key(decision), action)] = (result or {}).get("reason")
+                continue
+            outcomes[action] = result or {"outcome": "uncertain"}
 
     def outcomes_for(self, item):
         return self._outcomes.get(evidence_key(item), {})
@@ -33,6 +38,12 @@ class ReceiptHistory:
     def requires_reconciliation(self, decision):
         return (decision["action"] in WRITE_STAGES
                 and decision["id"] in self._unresolved_writes)
+
+    def interruption(self, decision):
+        key = (evidence_key(decision), decision["action"])
+        if key in self._interrupted:
+            return self._interrupted[key] or "The job ended without recording a result."
+        return None
 
     def attempted(self, decision):
         return decision["key"] in self._attempted

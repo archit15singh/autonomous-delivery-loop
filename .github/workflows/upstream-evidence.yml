@@ -2,14 +2,6 @@ name: Upstream contribution evidence
 
 on:
   pull_request:
-    paths:
-      - '.github/workflows/upstream-evidence.yml'
-      - 'verification/pvlib-1606.sh'
-      - 'verification/act-upstream.sh'
-      - 'verification/herdr-core-302.sh'
-      - 'verification/herdr-core-305.sh'
-      - 'contracts/upstream/**'
-      - 'delivery/**'
   workflow_dispatch:
 
 defaults:
@@ -20,8 +12,13 @@ permissions:
   contents: read
 
 jobs:
+  impact:
+    uses: ./.github/workflows/ci-impact.yml
+
   pvlib-1606:
     name: Reproduce pvlib collection failure and verify fix
+    needs: impact
+    if: needs.impact.outputs.full == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     steps:
@@ -49,6 +46,8 @@ jobs:
           - { issue: 6236, artifact: act-docker-hub-reproduction }
           - { issue: 2517, artifact: act-composite-step-reproduction }
           - { issue: 2708, artifact: act-empty-environment-reproduction }
+    needs: impact
+    if: needs.impact.outputs.full == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -72,6 +71,8 @@ jobs:
 
   herdr-core-302:
     name: Replay the sweep test with divergent Linux clocks
+    needs: impact
+    if: needs.impact.outputs.full == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
@@ -98,6 +99,8 @@ jobs:
 
   herdr-core-305:
     name: Compare relay reconnect on two live cores
+    needs: impact
+    if: needs.impact.outputs.full == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:

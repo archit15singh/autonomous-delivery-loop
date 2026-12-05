@@ -50,6 +50,10 @@ def write(path, data):
     Path(tmp.name).replace(path)
 
 
+def pr_signal(row):
+    return row.get("review", {}).get("action") or row.get("ci_action")
+
+
 def pr_evidence(row):
     review = row.get("review", {})
     evidence = {
@@ -58,7 +62,7 @@ def pr_evidence(row):
         "comments": sorted(map(lambda item: json.dumps(item, sort_keys=True), review.get("recent_affiliated_comments", []))),
         "checks": sorted((item["name"], item["state"]) for item in row.get("checks", [])),
     }
-    signal = review.get("action") or row.get("ci_action")
+    signal = pr_signal(row)
     if signal in {"check_branch_update", "resolve_conflicts"} and row.get("base"):
         evidence["base"] = row["base"]
     return sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
@@ -72,7 +76,7 @@ def project(board, proposals, previous, now, holds=(), deferrals=None):
     prior = {item["id"]: item for item in previous.get("items", [])}
     for row in board["pull_requests"]:
         tier = row["tier"]
-        signal = row.get("review", {}).get("action") or row.get("ci_action")
+        signal = live_signal = pr_signal(row)
         state, owner, action = PR_ACTIONS.get(
             signal, ("inspect", "contributor", "Inspect the latest evidence and identify the next blocker.")
         )
@@ -104,6 +108,8 @@ def project(board, proposals, previous, now, holds=(), deferrals=None):
                       "merge_commit": row.get("merge_commit"), "base": row.get("base"),
                       "signal": signal, "tier": tier,
                       "evidence": evidence, "comments": comments, "runnable": eligible and owner == "contributor"})
+        if signal == "inspect_discussion":
+            items[-1]["discussion_gate"] = live_signal
     for item in proposals.values():
         state = item["state"]
         repo = item["repository"].casefold()

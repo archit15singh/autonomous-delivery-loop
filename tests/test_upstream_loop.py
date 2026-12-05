@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from delivery.upstream_loop import cycle, execute, plan, publish_branch, run_recipe
-from delivery.upstream_next import read, write
+from delivery.upstream_loop import cycle, execute, inspect, plan, publish_branch, run_recipe
+from delivery.upstream_next import pr_evidence, project, read, write
 
 
 class AutonomousLoopTests(unittest.TestCase):
@@ -76,6 +76,60 @@ class AutonomousLoopTests(unittest.TestCase):
                 with self.subTest(field=field):
                     changed = {"items": [{**item, field: "c" * 40}]}
                     self.assertEqual(plan(state, {}, changed, history)[0]["action"], "analyze_ci")
+
+    def test_local_timeout_is_visible_after_restart_and_needs_operator(self):
+        with tempfile.TemporaryDirectory() as root:
+            state = Path(root)
+            item = {"id": "https://github.com/example/repo/pull/1", "kind": "pull_request",
+                    "repository": "example/repo", "state": "review_feedback", "owner": "contributor",
+                    "head": "a" * 40, "evidence": "review", "signal": "inspect_review_feedback",
+                    "next": "Inspect review."}
+            report = {"items": [item]}
+            write(state / "next-steps.json", report)
+            policy = {"jobs": {item["id"]: {"verify": {"argv": ["/verify"]}}}}
+            with patch("delivery.upstream_loop.execute",
+                       side_effect=subprocess.TimeoutExpired(["/verify"], 1)) as execute_job:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    cycle(state, policy, apply=True)
+                history = read(state / "autonomous-loop-receipts.json", {})
+                receipt = next(iter(history.values()))
+                self.assertEqual(receipt["result"]["outcome"], "interrupted")
+                self.assertIsNone(cycle(state, policy, apply=True)["selected"])
+                execute_job.assert_called_once()
+            for legacy in (False, True):
+                if legacy:
+                    receipt.pop("result")
+                blocked = plan(state, policy, report, history)[0]
+                self.assertEqual((blocked["action"], blocked["owner"]), ("verify", "operator"))
+                self.assertIn("Review the attempt", blocked["reason"])
+            changed = {"items": [{**item, "head": "b" * 40}]}
+            self.assertEqual(plan(state, policy, changed, history)[0]["owner"], "loop")
+
+    @patch("delivery.upstream_loop.inspect_pr")
+    def test_live_gate_revalidation_preserves_discussion_overlay(self, inspect_pr):
+        url = "https://github.com/example/repo/pull/1"
+        head, base = "a" * 40, "b" * 40
+        review_gate = "await_maintainer_review"
+        discussion = [{"url": url + "#comment"}]
+        checks = [{"name": "Tests", "state": "success"}, {"name": "Lint", "state": "success"}]
+        live = {"state": "OPEN", "draft": False, "head": head, "base": base,
+                "action": "wait_for_ci", "signals": checks,
+                "review": {"action": review_gate, "base_tip": base,
+                           "recent_affiliated_comments": discussion}}
+        row = {**live, "url": url, "repository": "example/repo", "tier": "active",
+               "checks": checks[::-1], "ci_action": live["action"]}
+        previous = {"items": [{"id": url, "comments": []}]}
+        item = project({"pull_requests": [row]}, {}, previous, "now")["items"][0]
+        self.assertEqual(item["signal"], "inspect_discussion")
+        self.assertEqual(item["evidence"], pr_evidence({**row, "checks": checks}))
+        inspect_pr.return_value = live
+        with tempfile.TemporaryDirectory() as root:
+            action = plan(Path(root), {"jobs": {url: {"verify": {"argv": ["/verify"]}}}},
+                          {"items": [item]}, {})[0]
+        self.assertEqual(inspect(action), live)
+        live["review"]["action"] = "inspect_review_feedback"
+        with self.assertRaisesRegex(ValueError, "live PR gate changed"):
+            inspect(action)
 
     def test_incomplete_write_blocks_a_new_head_for_the_same_subject(self):
         with tempfile.TemporaryDirectory() as root:
