@@ -1,9 +1,32 @@
+from argparse import Namespace
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from delivery.upstream_next import project, select_next
+from delivery.upstream_next import project, read, record, select_next
 
 
 class NextStepTests(unittest.TestCase):
+    @patch("delivery.upstream_next.issue_coverage")
+    def test_issue_proposal_does_not_qualify_with_an_existing_pr(self, coverage):
+        issue = "https://github.com/example/repo/issues/42"
+        competing = "https://github.com/example/repo/pull/43"
+        coverage.return_value = {"route": "skip", "reason": "existing_open_pr", "related_prs": [competing]}
+        args = Namespace(id="proposal:example:42", status="candidate", repository="example/repo",
+                         issue=issue, evidence="Issue report", pr=None)
+        with TemporaryDirectory() as root:
+            state = Path(root)
+            record(state, args, "first")
+            with self.assertRaisesRegex(ValueError, "already has a proposal"):
+                record(state, Namespace(**{**vars(args), "id": "proposal:second"}), "second")
+            with self.assertRaisesRegex(ValueError, competing):
+                record(state, Namespace(**{**vars(args), "status": "qualified", "repository": None,
+                                          "issue": None}), "third")
+            saved = read(state / "proposals.json", {})[args.id]
+            self.assertEqual((saved["state"], saved["issue"]), ("candidate", issue))
+        coverage.assert_called_once_with(issue)
+
     def test_deferred_proposal_yields_until_its_next_transition(self):
         board = {"pull_requests": [], "focus": {"repositories": [{"repository": "example/repo"}]}}
         proposals = {

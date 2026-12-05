@@ -11,6 +11,7 @@ from tempfile import NamedTemporaryFile
 
 from .github import PR_URL
 from .upstream_receipts import RECEIPT_FILE, published_urls
+from .work_intake import ISSUE_URL, issue_coverage
 
 PROPOSAL = {
     "candidate": "Identify a concrete issue and verify the need, contribution policy, and overlapping work.",
@@ -158,8 +159,21 @@ def record(state, args, now):
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", args.repository):
             raise ValueError("Expected a GitHub owner/repository")
         current = {"id": args.id, "repository": args.repository, "history": []}
-    elif args.repository or args.status not in TRANSITIONS.get(current["state"], set()):
+        if args.issue:
+            match = ISSUE_URL.fullmatch(args.issue)
+            if not match or match[1].casefold() != args.repository.casefold():
+                raise ValueError("Expected a same-repository GitHub issue URL")
+            if any(p["state"] != "dropped" and p.get("issue", "").casefold() == args.issue.casefold()
+                   for p in proposals.values()):
+                raise ValueError("This issue already has a proposal")
+            current["issue"] = args.issue
+    elif args.repository or args.issue or args.status not in TRANSITIONS.get(current["state"], set()):
         raise ValueError("Invalid proposal transition")
+    if current.get("issue") and args.status in {"qualified", "implementation", "ready"}:
+        coverage = issue_coverage(current["issue"])
+        if coverage["route"] != "eligible":
+            links = " ".join(coverage.get("related_prs", []))
+            raise ValueError(f"Issue coverage blocks this transition: {coverage['reason']} {links}".rstrip())
     if args.status == "published":
         match = PR_URL.fullmatch(args.pr or "")
         if not match or match[1].casefold() != current["repository"].casefold():
@@ -182,6 +196,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("refresh")
     commands.add_parser("published")
+    coverage = commands.add_parser("check-issue", help="Look up existing solutions and related PRs")
+    coverage.add_argument("issue")
     next_step = commands.add_parser("next", help="Select work from the latest queue")
     next_step.add_argument("--allow-publish", action="store_true")
     defer = commands.add_parser("defer")
@@ -193,12 +209,16 @@ def main():
     update.add_argument("id")
     update.add_argument("status")
     update.add_argument("--repository")
+    update.add_argument("--issue", help="Same-repository GitHub issue URL for a new proposal")
     update.add_argument("--pr")
     update.add_argument("--evidence", required=True)
     args = parser.parse_args()
     state = args.state
     now = datetime.now(timezone.utc).isoformat()
     try:
+        if args.command == "check-issue":
+            print(json.dumps({"issue": args.issue, **issue_coverage(args.issue)}))
+            return
         with (state / ".next-steps.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if args.command == "record":
