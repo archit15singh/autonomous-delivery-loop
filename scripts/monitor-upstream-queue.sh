@@ -4,28 +4,74 @@ set -eu
 state=${1:?expected upstream state directory}
 cd "$(dirname "$0")/.."
 python=${DELIVERY_PYTHON:-python3}
+state=$(cd "$state" && pwd)
+loop_policy=${DELIVERY_LOOP_POLICY:-}
+if [ -z "$loop_policy" ] && [ -z "${DELIVERY_EVENT_RUNNER:-}" ] &&
+    [ -f "$state/autonomous-loop-policy.json" ]; then
+    loop_policy="$state/autonomous-loop-policy.json"
+fi
+if [ -n "${DELIVERY_EVENT_RUNNER:-}" ] && [ -n "$loop_policy" ]; then
+    echo 'Set either the event runner or the autonomous loop policy, not both.' >&2
+    exit 2
+fi
+
 board=$(mktemp "$state/.queue-board.XXXXXX")
 learning=$(mktemp "$state/.queue-learning.XXXXXX")
 roster=$(mktemp "$state/.queue-roster.XXXXXX")
 scan_error=$(mktemp "$state/.queue-scan-error.XXXXXX")
-trap 'rm -f "$board" "$learning" "$roster" "$scan_error"' EXIT
+phase=github_scan
+attempts=0
+reviewers=pending
+finish() {
+    result=$?
+    trap - EXIT
+    rm -f "$board" "$learning" "$roster" "$scan_error"
+    "$python" - "$state" "$phase" "$attempts" "$result" "$reviewers" <<'PYTHON'
+from datetime import datetime, timezone
+from pathlib import Path
+import sys
+from delivery.upstream_next import read, write
+
+state = Path(sys.argv[1])
+board = read(state / "queue-live-board.json", [])
+report = {"at": datetime.now(timezone.utc).isoformat(), "phase": sys.argv[2],
+          "attempts": int(sys.argv[3]), "exit": int(sys.argv[4]), "reviewers": sys.argv[5],
+          "board": "fresh" if sys.argv[2] in {"reviewers", "dispatch", "complete"}
+          else "stale" if (state / "queue-live-board.json").exists() else "unavailable",
+          "cached_merges": sum(row.get("observation") == "cached_merge" for row in board)}
+write(state / "queue-scan-health.json", report)
+PYTHON
+    exit "$result"
+}
+trap finish EXIT
 cat "$state/merge-only-roster.txt" > "$roster"
 printf '\n' >> "$roster"
 "$python" -m delivery.upstream_next "$state" published >> "$roster"
 
-if "$python" -m delivery upstream-ci --file "$roster" \
-    --review --output "$board" 2>"$scan_error"; then
+scan() {
+    attempts=$((attempts + 1))
+    "$python" -m delivery upstream-ci --file "$roster" --review \
+        --previous "$state/queue-live-board.json" --output "$board"
+}
+
+if scan 2>"$scan_error"; then
     cat "$scan_error" >&2
 else
     status=$?
     cat "$scan_error" >&2
-    if ! grep -Fq 'GraphQL: Something went wrong while executing your query' "$scan_error"; then
+    if grep -Eiq 'rate limit|HTTP 429' "$scan_error"; then
+        phase=github_rate_limit
+        delay=30
+    elif grep -Fq 'GraphQL: Something went wrong while executing your query' "$scan_error"; then
+        delay=5
+    else
         exit "$status"
     fi
-    echo 'Retrying the GitHub queue scan once after a transient GraphQL error.' >&2
-    sleep 5
-    "$python" -m delivery upstream-ci --file "$roster" --review --output "$board"
+    echo "Retrying the GitHub queue scan once in ${delay}s." >&2
+    sleep "$delay"
+    scan
 fi
+phase=queue
 if "$python" - "$board" "$state" <<'PY'
 import json
 from pathlib import Path
@@ -60,21 +106,17 @@ fi
     --priorities "$state/ranked-targets-20261122.tsv" --learning "$state/merged-learning.json" \
     --holds "$state/engagement-holds.json" --hold-pr https://github.com/nektos/act/pull/6265 \
     --output "$state/queue.json" >/dev/null
-mv "$board" "$state/queue-live-board.json"
 "$python" -m delivery.upstream_next "$state" refresh >/dev/null
-if ! "$python" -m delivery.upstream_reviewers "$state" --if-stale >/dev/null; then
+mv "$board" "$state/queue-live-board.json"
+phase=reviewers
+if "$python" -m delivery.upstream_reviewers "$state" --if-stale >/dev/null; then
+    reviewers=current
+else
+    reviewers=unavailable
     echo 'Reviewer discovery failed. The queue refresh is still available.' >&2
 fi
 
-loop_policy=${DELIVERY_LOOP_POLICY:-}
-if [ -z "$loop_policy" ] && [ -z "${DELIVERY_EVENT_RUNNER:-}" ] &&
-    [ -f "$state/autonomous-loop-policy.json" ]; then
-    loop_policy="$state/autonomous-loop-policy.json"
-fi
-if [ -n "${DELIVERY_EVENT_RUNNER:-}" ] && [ -n "$loop_policy" ]; then
-    echo 'Set either the event runner or the autonomous loop policy, not both.' >&2
-    exit 2
-fi
+phase=dispatch
 if [ -n "${DELIVERY_EVENT_RUNNER:-}" ]; then
     "$python" -m delivery.upstream_events "$state" --runner "$DELIVERY_EVENT_RUNNER"
 else
@@ -84,3 +126,4 @@ fi
 if [ -n "$loop_policy" ]; then
     "$python" -m delivery.upstream_loop "$state" --policy "$loop_policy" --apply --quiet
 fi
+phase=complete

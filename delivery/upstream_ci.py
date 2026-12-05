@@ -1,4 +1,5 @@
 """Read current upstream CI and identify the next action for each pull request."""
+import datetime as clock
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -207,7 +208,21 @@ def inspect_pr(url, repo, number, *, review=False):
     return record
 
 
-def inspect_prs(urls, *, review=False):
+def inspect_prs(urls, *, review=False, previous=()):
+    now = clock.datetime.now(clock.timezone.utc)
+    merged = {}
+    for row in previous:
+        if (row.get("state") != "MERGED" or not FULL_REVISION.fullmatch(row.get("merge_commit") or "")
+                or not FULL_REVISION.fullmatch(row.get("head") or "")
+                or not FULL_REVISION.fullmatch(row.get("base") or "")
+                or row.get("action") != "closed" or row.get("signals") != []):
+            continue
+        try:
+            age = now - clock.datetime.fromisoformat(row["observed_at"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if clock.timedelta(0) <= age < clock.timedelta(days=1):
+            merged[row["url"]] = row
     targets = []
     for url in dict.fromkeys(urls):
         match = PR_URL.fullmatch(url)
@@ -219,8 +234,13 @@ def inspect_prs(urls, *, review=False):
         raise ValueError("provide at least one GitHub pull request URL")
 
     def inspect(target):
+        if target[0] in merged:
+            return {**merged[target[0]], "observation": "cached_merge"}
         try:
-            return inspect_pr(*target, review=review)
+            row = inspect_pr(*target, review=review)
+            if previous or row["state"] == "MERGED":
+                row["observed_at"] = now.isoformat()
+            return row
         except LOOKUP_ERRORS as exc:
             return {"url": target[0], "action": "lookup_failed", "error": str(exc)}
 

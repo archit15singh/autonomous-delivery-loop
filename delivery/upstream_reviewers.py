@@ -116,6 +116,25 @@ def outreach_batches(results):
             for (repo, reason, login), urls in batches.items()]
 
 
+def reviewer_candidates(pending, cached, now):
+    results, history = {}, {}
+    for row in pending:
+        url = row["url"]
+        identity = {"head": row["head"], "gate": gate(row), "updated_at": row.get("updated_at")}
+        prior = cached.get(url, {})
+        observed = prior.get("observed_at", 0)
+        if (type(observed) in (int, float) and 0 <= now - observed < 86400
+                and all(prior.get(key) == value for key, value in identity.items())):
+            results[url] = prior
+            continue
+        repo, number = PR_URL.fullmatch(url).groups()
+        if repo not in history:
+            history[repo] = repository_history(repo)
+        results[url] = {**identity, "observed_at": now,
+                        **discover(repo, number, row["head"], history[repo])}
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("state", type=Path)
@@ -140,24 +159,8 @@ def main():
     output = args.state / "reviewer-candidates.json"
     plan = args.state / "reviewer-outreach.json"
     receipts_path = args.state / "outreach-receipts.json"
-    if args.if_stale and not args.pr and output.exists() and plan.exists():
-        cached = read(output, {})
-        heads = {row["url"]: (row["head"], gate(row), row.get("updated_at")) for row in pending}
-        if (time.time() - output.stat().st_mtime < 86400
-                and (not receipts_path.exists() or output.stat().st_mtime >= receipts_path.stat().st_mtime)
-                and heads == {
-            url: (result["head"], result["gate"], result.get("updated_at")) for url, result in cached.items()
-        }):
-            return
-    results = {}
-    history = {}
-    for row in pending if not args.tag else []:
-        repo, number = PR_URL.fullmatch(row["url"]).groups()
-        if repo not in history:
-            history[repo] = repository_history(repo)
-        results[row["url"]] = {"head": row["head"], "gate": gate(row),
-                               "updated_at": row.get("updated_at"),
-                               **discover(repo, number, row["head"], history[repo])}
+    cached = read(output, {}) if args.if_stale and not args.pr else {}
+    results = {} if args.tag else reviewer_candidates(pending, cached, time.time())
     if args.tag:
         repo, number = PR_URL.fullmatch(args.pr).groups()
         from .upstream_outreach import send
