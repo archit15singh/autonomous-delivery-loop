@@ -17,6 +17,7 @@ from .upstream_holds import STANDING_PR_HOLD, hold_keys
 from .upstream_next import pr_evidence, pr_signal, read, write
 from .upstream_outreach import send
 from .upstream_receipts import RECEIPT_FILE, WRITE_STAGES, ReceiptHistory
+from .work_intake import issue_coverage
 
 REPAIR_SIGNALS = {
     "investigate_failure", "resolve_conflicts", "check_branch_update",
@@ -37,6 +38,8 @@ def decision(item, action, *, owner="loop", reason, recipe=None, candidate=None,
               "evidence": item.get("evidence"), "repository": item.get("repository")}
     if "discussion_gate" in item:
         result["discussion_gate"] = item["discussion_gate"]
+    if item.get("issue"):
+        result["issue"] = item["issue"]
     if recipe:
         result["recipe"] = recipe
     if candidate:
@@ -80,6 +83,10 @@ def route(item, policy, done, batches):
         return decision(item, "monitor", owner="user", reason=done["analyze_ci"]["reason"])
     if item["kind"] == "proposal" and item.get("state") in {"published", "dropped"}:
         return decision(item, "monitor", owner="monitor", reason=item["next"])
+    for outcome in done.values():
+        if "issue_coverage" in outcome:
+            owner = "operator" if outcome["issue_coverage"]["route"] == "wait" else "monitor"
+            return decision(item, "monitor", owner=owner, reason=outcome["reason"])
     if item["kind"] != "proposal" and signal not in REPAIR_SIGNALS:
         return decision(item, "monitor", owner=item["owner"], reason=item["next"])
     if not recipe:
@@ -256,6 +263,11 @@ def publish_branch(action):
 
 def execute(state, action, policy):
     kind = action["action"]
+    if action.get("issue") and kind in {"qualify", "repair", "verify_candidate", "publish"}:
+        coverage = issue_coverage(action["issue"])
+        if coverage["route"] != "eligible":
+            return {"outcome": "blocked", "evidence": coverage.get("related_prs") or action["issue"],
+                    "reason": f"Issue coverage: {coverage['reason']}", "issue_coverage": coverage}
     live = inspect(action) if action.get("head") else None
     if kind == "outreach":
         return {"outcome": "posted", "evidence": send(state, action["batch"])}

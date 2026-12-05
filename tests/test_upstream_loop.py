@@ -11,6 +11,42 @@ from delivery.upstream_next import pr_evidence, project, read, write
 
 
 class AutonomousLoopTests(unittest.TestCase):
+    @patch("delivery.upstream_loop.run_recipe")
+    @patch("delivery.upstream_loop.issue_coverage")
+    def test_linked_issue_is_rechecked_before_publication(self, coverage, recipe):
+        issue = "https://github.com/example/repo/issues/42"
+        competing = "https://github.com/example/repo/pull/43"
+        candidate = "a" * 40
+        proposal = {"id": "proposal:example:42", "kind": "proposal", "repository": "example/repo",
+                    "issue": issue, "owner": "contributor", "state": "qualified",
+                    "next": "Verify the fix.", "history": [{"at": "now"}]}
+        policy = {"authorized_writes": ["publish"],
+                  "jobs": {proposal["id"]: {stage: {"argv": ["/job"]}
+                                            for stage in ("qualify", "repair", "verify_candidate", "publish")}}}
+        coverage.side_effect = [
+            {"route": "eligible", "reason": "no_recorded_fix"},
+            {"route": "eligible", "reason": "no_recorded_fix"},
+            {"route": "eligible", "reason": "no_recorded_fix"},
+            {"route": "skip", "reason": "existing_open_pr", "related_prs": [competing]},
+        ]
+        recipe.side_effect = [
+            {"outcome": "qualified"},
+            {"outcome": "candidate", "candidate": candidate},
+            {"outcome": "verified", "candidate": candidate},
+        ]
+        with tempfile.TemporaryDirectory() as root:
+            state = Path(root)
+            write(state / "next-steps.json", {"items": [proposal]})
+            for stage in ("qualify", "repair", "verify_candidate"):
+                self.assertEqual(cycle(state, policy, apply=True)["selected"]["action"], stage)
+            result = cycle(state, policy, apply=True)
+            self.assertEqual(result["selected"]["action"], "publish")
+            self.assertEqual(result["result"]["outcome"], "blocked")
+            self.assertEqual(result["result"]["evidence"], [competing])
+            self.assertIsNone(cycle(state, policy, apply=True)["selected"])
+        self.assertEqual(recipe.call_count, 3)
+        self.assertEqual(coverage.call_count, 4)
+
     def test_verified_candidate_requires_authorization_before_publication(self):
         with tempfile.TemporaryDirectory() as root:
             state = Path(root)

@@ -1,12 +1,91 @@
 """Route candidate issues and prepare review findings for the next worker."""
 import re
 
-from .github import gh_json
+from .github import LOOKUP_ERRORS, gh_json
+
+
+ISSUE_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/issues/([1-9][0-9]*)", re.ASCII)
+
+ISSUE_COVERAGE_QUERY = """
+query($owner:String!, $repo:String!, $number:Int!, $after:String) {
+  repository(owner:$owner, name:$repo) {
+    issue(number:$number) {
+      state stateReason
+      closedByPullRequestsReferences(first:100, includeClosedPrs:true) {
+        nodes { state url }
+        pageInfo { hasNextPage }
+      }
+      timelineItems(first:100, after:$after, itemTypes:[CROSS_REFERENCED_EVENT]) {
+        nodes {
+          ... on CrossReferencedEvent {
+            source {
+              ... on PullRequest { state url repository { nameWithOwner } }
+            }
+          }
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}
+"""
+
+
+def issue_coverage(url):
+    """Read an issue's current state and recorded fix or overlap evidence."""
+    match = ISSUE_URL.fullmatch(url)
+    if not match:
+        raise ValueError("expected an exact GitHub issue URL")
+    repository, number = match.groups()
+    owner, repo = repository.split("/")
+    args = ("api", "graphql", "-f", f"query={ISSUE_COVERAGE_QUERY}",
+            "-f", f"owner={owner}", "-f", f"repo={repo}", "-F", f"number={number}")
+    refs = {}
+    linked = {}
+    cursors = set()
+    cursor = ()
+    complete = False
+    try:
+        while True:
+            issue = gh_json(*args, *cursor)["data"]["repository"]["issue"]
+            if issue["state"] != "OPEN":
+                reason = {"COMPLETED": "already_solved", "DUPLICATE": "duplicate_issue"}
+                return {"route": "skip", "reason": reason.get(issue["stateReason"], "issue_not_open")}
+            closers = issue["closedByPullRequestsReferences"]
+            linked.update((pr["url"], pr["state"]) for pr in closers["nodes"])
+            timeline = issue["timelineItems"]
+            for event in timeline["nodes"]:
+                pr = (event or {}).get("source") or {}
+                if pr.get("repository", {}).get("nameWithOwner", "").casefold() == repository.casefold():
+                    refs[pr["url"]] = pr["state"]
+            page = timeline["pageInfo"]
+            if not page["hasNextPage"]:
+                complete = not closers["pageInfo"]["hasNextPage"]
+                break
+            after = page["endCursor"]
+            if not after or after in cursors:
+                break
+            cursors.add(after)
+            cursor = ("-f", f"after={after}")
+    except LOOKUP_ERRORS:
+        pass
+
+    for route, reason, prs in (
+        ("skip", "existing_open_pr", [pr for pr, state in (refs | linked).items() if state == "OPEN"]),
+        ("skip", "already_solved", [pr for pr, state in linked.items() if state == "MERGED"]),
+        ("wait", "merged_reference_needs_review",
+         [pr for pr, state in refs.items() if state == "MERGED" and pr not in linked]),
+    ):
+        if prs:
+            return {"route": route, "reason": reason, "related_prs": sorted(prs)}
+    if not complete:
+        return {"route": "wait", "reason": "issue_coverage_incomplete"}
+    return {"route": "eligible", "reason": "no_recorded_fix"}
 
 
 def intake(issue):
     """Route repository facts supplied by an authenticated intake or the operator."""
-    for key, reason in (("duplicate", "existing_fix"), ("assigned", "existing_claim"),
+    for key, reason in (("solved", "already_solved"), ("duplicate", "existing_fix"), ("assigned", "existing_claim"),
                         ("maintainer_only", "maintainer_owned"), ("locked", "locked")):
         if issue.get(key) is True:
             return {"route": "skip", "reason": reason}
@@ -32,7 +111,7 @@ def rank_issues(candidates):
     seen = set()
     for item in candidates:
         url = item.get("issue", "") if isinstance(item, dict) else ""
-        if not isinstance(url, str) or not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+/issues/[1-9][0-9]*", url, re.ASCII):
+        if not isinstance(url, str) or not ISSUE_URL.fullmatch(url):
             raise ValueError("each item requires an exact GitHub issue URL")
         if url.lower() in seen:
             raise ValueError("each issue must appear once")
@@ -70,11 +149,11 @@ def review_handoff(record, findings):
 
 def check_issue(url, facts):
     """Refresh GitHub state, claim and linked fixes immediately before dispatch."""
-    match = re.fullmatch(r"https://github\.com/([\w.-]+)/([\w.-]+)/issues/([1-9][0-9]*)",
-                         url, re.ASCII)
+    match = ISSUE_URL.fullmatch(url)
     if not match:
         raise ValueError("expected an exact GitHub issue URL")
-    owner, repo, number = match.groups()
+    repository, number = match.groups()
+    owner, repo = repository.split("/")
     query = """
     query($owner:String!, $repo:String!, $number:Int!) {
       repository(owner:$owner, name:$repo) {

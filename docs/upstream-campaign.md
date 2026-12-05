@@ -206,6 +206,11 @@ engine reads back the open PR and checks its published head. The configured
 publication job is responsible for preparing and pushing the verified branch,
 respecting the contribution rules, and creating or updating the PR.
 
+For proposals registered with `record --issue`, the loop checks GitHub
+coverage before qualification, repair, candidate verification, and publication.
+The receipt includes the existing PR links or the reason the lookup needs
+review. Proposals for independently discovered defects can have no issue URL.
+
 For the built-in GitHub publishing adapter, set `publish.adapter` to
 `github_branch`. Supply `cwd`, `head_repository`, `branch`, `base_branch`, and
 the verified `base` SHA. For a new PR, also supply the reviewed `title` and
