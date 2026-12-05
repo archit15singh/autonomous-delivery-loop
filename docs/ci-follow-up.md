@@ -182,6 +182,9 @@ the queue marks the review due and keeps the current focus pending a decision.
 
 ### Run the upstream work loop
 
+Configure the [local test realm](upstream-replay.md#run-an-isolated-lima-test-realm)
+for VM-backed reproduction, exact-candidate checks and PR evidence.
+
 **Goal.** Through the current focus review, advance existing PRs and open
 tested contributions across the configured focus repositories. Use maintainer
 and CI waits for new work. Preserve holds, track outcomes and next owners,

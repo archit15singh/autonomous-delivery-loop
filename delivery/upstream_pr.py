@@ -1,4 +1,5 @@
 """Prepare a PR body from a successful exact-head local replay."""
+from html import escape
 import json
 import os
 from urllib.parse import urlsplit
@@ -9,10 +10,10 @@ from .upstream import replay
 
 
 def markdown_text(text):
-    return " ".join(text.split()).replace("|", r"\|")
+    return escape(" ".join(text.split()), quote=False).replace("|", r"\|").replace("@", "&#64;")
 
 
-def prepare(repo, contract, template, evidence_url, output, *, browser=None):
+def prepare(repo, contract, template, evidence_url, output, *, browser=None, realm_template=None, expected_candidate=None):
     parsed = urlsplit(evidence_url)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
         or any(c.isspace() or c in "<>" for c in evidence_url)):
@@ -33,21 +34,22 @@ def prepare(repo, contract, template, evidence_url, output, *, browser=None):
         proof = browser_proof.capture(browser, head=candidate, base=plan["base"])
         if not proof.passed:
             raise ValueError("the browser primary and control checks must pass")
-    head = git("rev-parse", "HEAD", cwd=repo).decode().strip()
+    head = expected_candidate or git("rev-parse", "HEAD", cwd=repo).decode().strip()
     if head != candidate:
         raise ValueError("the local checkout must be at the proposed PR head")
-    receipt = replay(repo, contract, output, require_readiness=True)
+    receipt = replay(repo, contract, output, require_readiness=True, realm_template=realm_template)
     (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     if receipt["verdict"] != "verified":
         return receipt
-    if receipt["candidate"] != head or git("rev-parse", "HEAD", cwd=repo).decode().strip() != head:
+    if (receipt["candidate"] != head or
+            (expected_candidate is None and git("rev-parse", "HEAD", cwd=repo).decode().strip() != head)):
         raise ValueError("the proposed PR head changed during verification")
 
     if proof is not None:
         proof.archive(output / "browser-evidence")
     readiness = receipt["readiness"]
     lines = [
-        body, "", "### Local verification", "",
+        "### Local verification", "",
         f"Base `{receipt['base']}` · Candidate `{head}` · {readiness['platform']}",
         "",
         "| Check | Base | Candidate |",
@@ -65,6 +67,11 @@ def prepare(repo, contract, template, evidence_url, output, *, browser=None):
         lines.extend(["", "Coverage limits"])
         for kind, reason in readiness["exclusions"].items():
             lines.append(f"- {kind.capitalize()} scenarios omitted — {markdown_text(reason)}")
+    if receipt.get("realm"):
+        lines.extend(["", "Baseline and candidate ran in separate disposable Lima VMs. "
+                      "Both guests were removed after verification."])
     lines.extend(["", f"[Replay receipt, commands, and logs](<{evidence_url}>)", ""])
-    (output / "pr.md").write_text("\n".join(lines))
+    evidence = "\n".join(lines)
+    (output / "verification.md").write_text(evidence)
+    (output / "pr.md").write_text(body + "\n\n" + evidence)
     return receipt

@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from delivery import lima_repair, patch_checkout
+from delivery.revisions import git
 
 
 class LimaRepairTests(unittest.TestCase):
@@ -17,13 +18,13 @@ class LimaRepairTests(unittest.TestCase):
             subprocess.run(["git", "add", "."], cwd=root, check=True)
             subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@localhost",
                             "commit", "-qm", "base"], cwd=root, check=True)
-            revision = lima_repair.git("-c", "user.name=Test", "-c", "user.email=test@localhost",
+            revision = git("-c", "user.name=Test", "-c", "user.email=test@localhost",
                                        "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "unreferenced",
                                        cwd=root).decode().strip()
 
             def write(*, cwd, prompt, role, **kwargs):
                 self.assertEqual(role, "writer")
-                self.assertEqual(lima_repair.git("rev-parse", "HEAD", cwd=cwd).decode().strip(), revision)
+                self.assertEqual(git("rev-parse", "HEAD", cwd=cwd).decode().strip(), revision)
                 (cwd / prompt).write_text("after\n")
                 return 0
 

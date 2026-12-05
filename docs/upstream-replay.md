@@ -83,3 +83,97 @@ Extend the [replay contract](../contracts/upstream/act-2708.json) with a local r
 The command provisions both detached worktrees, runs the live comparison and controls on both, and runs the existing suite on the candidate. It records the execution platform, commands, signals, and log digests. It writes `pr.md` only when all checks pass and the local head still matches. The operator owns test selection, evidence publication, and the GitHub submission.
 
 Browser proofs are bound to the declared base and candidate. PR preparation archives the receipt and four screenshot files captured during validation. The run index records the checked browser baseline in `provenance.browser_base`. When a historical browser run lacks this field, refresh the portfolio using the run index and repeat `upstream-prepare` with `--browser-proof`, `--pr`, and `--runs` in a fresh output directory. This creates a new indexed run with verified provenance for the current revisions.
+
+## Run an isolated Lima test realm
+
+Use Lima 2 or newer on a host that can boot Linux guests. ADL creates, starts
+and removes each guest. The [default image](../verification/test-realm.yaml)
+uses Alpine with Git. Pass a reviewed local template with `--realm PATH` for a
+different distro, toolchain or service setup. Pin the image digest and use
+plain mode with all host integration disabled. Allow disk space for Lima's
+image cache and guest disk. The guest may reach the network for package
+downloads, so use a trusted network and run only reviewed test commands.
+
+Before writing the patch, reproduce the issue with a small baseline contract.
+
+```json
+{
+  "revision": "<full observed SHA>",
+  "setup": {"name": "Locked dependencies", "command": ["sh", "setup.sh"], "contains": "ready"},
+  "command": ["sh", "reproduce.sh"],
+  "expected": {"exit": 7, "contains": "specific unexpected result"},
+  "timeout_seconds": 180
+}
+```
+
+```sh
+python3 -m delivery upstream-reproduce --repo /path/to/checkout \
+  --contract reproduction.json --output .adl/issue-before
+```
+
+Use a fresh output directory and a locally committed revision to test an
+intermediate fix in a new guest. The reproduction command also accepts an
+expected success. Continue the scoped patch workflow above, then add
+`--realm` to `upstream-replay` or `upstream-prepare`. The final verifier runs
+the same regression and setup in separate baseline and candidate guests,
+along with controls and the candidate suite from the readiness profile.
+Only the selected commit and its tree are transferred. Worktrees, Git config,
+checkout credentials and host environment variables stay on the host. Keep
+runtime install and fixture commands in the reviewed contract or template.
+
+Inspect `realm.json` for the image, guest platform, revisions and cleanup.
+Receipts bind the JSON and logs by digest. If the process was killed and
+cleanup remains pending, use the same Lima home to inspect the exact
+`adl-realm-…` instance recorded there and remove it with
+`limactl delete --force NAME`. An unconfirmed teardown leaves the comparison
+unverified. Raw logs remain local. Review and upload the relevant artifacts
+to the HTTPS evidence destination before linking them in a PR.
+
+### Use the realm in the campaign loop
+
+After qualification, set the subject's `verify`, `repair` and
+`verify_candidate` jobs in `autonomous-loop-policy.json`. Use absolute paths
+and an optional `template` for the reviewed Lima YAML. Keep the existing
+writer job if it already produces the scoped repair.
+
+```json
+{
+  "verify": {
+    "adapter": "test_realm",
+    "repo": "/path/to/checkout",
+    "contract": "/path/to/reproduction.json",
+    "revision": "<full observed SHA for an issue without a PR>"
+  },
+  "repair": {
+    "adapter": "test_realm",
+    "repo": "/path/to/checkout",
+    "contract": "/path/to/repair.json",
+    "revision": "<full observed SHA for an issue without a PR>"
+  },
+  "verify_candidate": {
+    "adapter": "test_realm",
+    "repo": "/path/to/candidate-checkout",
+    "contract": "/path/to/readiness.json",
+    "base": "<full baseline SHA for an issue without a PR>",
+    "body_template": "/path/to/pr-template.md",
+    "evidence_url": "https://example.com/published-evidence"
+  }
+}
+```
+
+The verify phase requires the reported failure and hands its receipt path to
+the repair job in `proof.evidence`. A realm repair contract supplies
+`revision`, `allowed_paths`, `command`, `contains`, a commit `message`
+and optional `setup` and `timeout_seconds`. The reviewed command edits
+within a fresh guest and must exit successfully with its expected signal.
+ADL checks the patch's scope again on the host and creates the candidate in
+Git without moving a branch or touching the working tree. Configure the
+host Git author identity first. Candidate verification uses that exact
+commit and the observed base. Omit `candidate` from the loop's readiness
+contract to let the loop fill it with the committed result. Supply an
+optional `browser_proof` for UI contracts. Attempts live under `realm-runs/` in the
+campaign directory. The authorized `github_branch` publisher uses the
+generated body for a new PR. For an existing PR, enable
+`post_realm_evidence` on its publication job and in `authorized_writes` to
+post the summary once per base and candidate. This posts the summary and
+evidence link. Artifact upload follows the operator's approved destination.
