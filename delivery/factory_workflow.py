@@ -1,11 +1,10 @@
 """Run trusted, pinned local workflow steps with durable checkpoints."""
 import json
-import os
 import platform
 import re
-import signal
 import subprocess
 
+from .process import logged_command
 from .revisions import FULL_REVISION, git
 from .factory_evidence import classify_check
 from .run_state import file_digest, lock, record
@@ -64,14 +63,7 @@ def load_plan(path, workspace, tier):
 
 def execute(step, workspace, log):
     with log.open("wb") as output:
-        with subprocess.Popen(step["argv"], cwd=workspace, stdin=subprocess.DEVNULL,
-                              stdout=output, stderr=subprocess.STDOUT, start_new_session=True) as proc:
-            try:
-                code = proc.wait(timeout=step.get("timeout", 120))
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
-                proc.wait()
-                code = None
+        code = logged_command(step["argv"], workspace, output, step.get("timeout", 120))
     count = None
     if code == 0 and "test_count_pattern" in step:
         matches = re.findall(step["test_count_pattern"], log.read_text(errors="replace"))

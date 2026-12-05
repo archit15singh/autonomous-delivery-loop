@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
+from .process import logged_command
 from .revisions import check_candidate, checkout, git
 
 
@@ -16,14 +17,7 @@ def validate_command(command):
 
 def run_check(folder, command, timeout, expected, log):
     with log.open("wb") as output:
-        try:
-            result = subprocess.run(
-                command, cwd=folder, stdin=subprocess.DEVNULL,
-                stdout=output, stderr=subprocess.STDOUT, timeout=timeout,
-            )
-            exit_code = result.returncode
-        except subprocess.TimeoutExpired:
-            exit_code = None
+        exit_code = logged_command(command, folder, output, timeout)
     data = log.read_bytes()
     signal = expected["contains"]
     matched = signal.encode() in data
