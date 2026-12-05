@@ -2,24 +2,9 @@ name: Runtime operator evidence
 
 on:
   pull_request:
-    paths:
-      - 'delivery/**'
-      - 'pilot/**'
-      - 'contracts/**'
-      - 'verification/**'
-      - 'examples/catalog/**'
-      - 'examples/order-service/**'
-      - '.github/workflows/runtime-operator.yml'
+  workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - 'delivery/**'
-      - 'pilot/**'
-      - 'contracts/**'
-      - 'verification/**'
-      - 'examples/catalog/**'
-      - 'examples/order-service/**'
-      - '.github/workflows/runtime-operator.yml'
 
 permissions:
   contents: read
@@ -29,9 +14,13 @@ env:
   PYTHONDONTWRITEBYTECODE: 1
 
 jobs:
+  impact:
+    uses: ./.github/workflows/ci-impact.yml
+
   kubernetes:
     name: Kubernetes lifecycle and rollback
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: impact
+    if: needs.impact.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -110,7 +99,8 @@ jobs:
 
   firecracker:
     name: Firecracker product verification and runtime comparison
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: impact
+    if: needs.impact.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -152,7 +142,8 @@ jobs:
 
   application:
     name: Multi-file application and state assertions
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: impact
+    if: needs.impact.outputs.full == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -171,6 +162,8 @@ jobs:
           include-hidden-files: true
 
   infrastructure:
+    needs: impact
+    if: needs.impact.outputs.full == 'true'
     name: OpenTofu plan, approval and destroy
     runs-on: ubuntu-latest
     timeout-minutes: 5

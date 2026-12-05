@@ -1,0 +1,36 @@
+name: Hosted verification scope
+
+on:
+  workflow_call:
+    outputs:
+      full:
+        description: Whether to run the full hosted verification matrix
+        value: ${{ jobs.scope.outputs.full }}
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            python3 verification/ci-impact.py "$PR_BASE" "$PR_HEAD" >> "$GITHUB_OUTPUT"
+          else
+            echo full=true >> "$GITHUB_OUTPUT"
+          fi
