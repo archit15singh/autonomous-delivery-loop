@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from delivery.upstream_next import read
-from delivery.upstream_outreach import check_recent_manual_outreach, send, validate_batch
+from delivery.upstream_outreach import check_recent_manual_outreach, confirm_live, send, validate_batch
 
 
 class OutreachTests(unittest.TestCase):
@@ -39,6 +39,24 @@ class OutreachTests(unittest.TestCase):
         query = github.call_args.args[5]
         self.assertIn("commenter:sender", query)
         self.assertNotIn("author:sender", query)
+
+    @patch("delivery.upstream_reviewers.gh_json")
+    @patch("delivery.upstream_outreach.inspect_pr")
+    @patch("delivery.upstream_outreach.gh_json")
+    def test_live_preflight_checks_mentions_on_later_inline_pages(self, github, inspect, discussion):
+        github.return_value = {"requested_reviewers": [], "requested_teams": []}
+        inspect.return_value = {"state": "OPEN", "draft": False, "head": "head",
+                                "review": {"action": self.batch["gate"]}}
+        discussion.side_effect = [
+            [[]], [[], [{"body": "@maintainer", "user": {"type": "User"}}]], [[]],
+        ]
+        with self.assertRaisesRegex(ValueError, "Existing outreach or human mention"):
+            confirm_live(self.batch)
+        self.assertEqual([call.args[-1] for call in discussion.call_args_list], [
+            "repos/example/repo/pulls/1/reviews",
+            "repos/example/repo/pulls/1/comments",
+            "repos/example/repo/issues/1/comments",
+        ])
 
     @patch("delivery.upstream_outreach.confirm_live")
     @patch("delivery.upstream_outreach.check_recent_manual_outreach")

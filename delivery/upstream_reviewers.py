@@ -22,6 +22,12 @@ def pages(endpoint):
     ]
 
 
+def pr_discussion(repo, number):
+    pull = f"repos/{repo}/pulls/{number}"
+    return (pages(f"{pull}/reviews") + pages(f"{pull}/comments")
+            + pages(f"repos/{repo}/issues/{number}/comments"))
+
+
 def areas(files):
     return {str(PurePosixPath(row["filename"]).parent) for row in files}
 
@@ -51,11 +57,7 @@ def discover(repo, number, head, history=None):
     if target["state"] != "open" or target["draft"] or target["head"]["sha"] != head:
         raise ValueError("The PR changed. Refresh the queue first.")
     files = areas(pages(f"{endpoint}/files"))
-    discussion = (
-        pages(f"{endpoint}/reviews")
-        + pages(f"{endpoint}/comments")
-        + pages(f"repos/{repo}/issues/{number}/comments")
-    )
+    discussion = pr_discussion(repo, number)
     excluded = {target["user"]["login"].casefold()}
     excluded.update(user["login"].casefold() for user in target["requested_reviewers"])
     excluded.update(row["user"]["login"].casefold() for row in discussion if row.get("user"))

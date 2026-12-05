@@ -10,7 +10,7 @@ from .github import PR_URL, gh_json
 from .upstream_ci import inspect_pr
 from .upstream_holds import STANDING_PR_HOLD, hold_keys
 from .upstream_next import read, write
-from .upstream_reviewers import GATES, gate, pages
+from .upstream_reviewers import GATES, gate, pages, pr_discussion
 
 MARKER = "<!-- delivery-proof-review-request -->"
 COOLDOWN = timedelta(days=7)
@@ -50,9 +50,7 @@ def confirm_live(batch):
             raise ValueError(f"PR head or gate changed: {url}")
         if pr["requested_reviewers"] or pr["requested_teams"]:
             raise ValueError(f"Review already requested: {url}")
-        discussion = pages(f"{endpoint}/reviews") + pages(f"{endpoint}/comments")
-        discussion += pages(f"repos/{repo}/issues/{number}/comments")
-        for row in discussion:
+        for row in pr_discussion(repo, number):
             body = row.get("body") or ""
             user = row.get("user") or {}
             if MARKER in body or (user.get("type") == "User" and MENTION.search(body)):
