@@ -378,7 +378,12 @@ Old immutable records continue to load with their original coverage.
 
 `factory outcome-report --runs DIR --ci CI.json --lifecycle LIFECYCLE.json
 --production-environment NAME` joins upstream merges to readiness proof for the
-submitted head. The GitHub merge commit remains a separate identity. An optional
+submitted head and an independently established merge baseline. Use
+`--resolve-merge-bases` with authenticated GitHub access to recover the first
+parent of an ordinary merge whose second parent matches the submitted head.
+A current base ref, squash merge or rebase merge does not establish that
+baseline. The report uses matching evidence recorded by merge time. The GitHub
+merge commit remains a separate identity. An optional
 `--observations FILE` supplies an array of trusted impact verdicts from
 `factory analysis`. An owned production outcome requires the designated
 environment, a successful deployment, a matching deployment ID and revision,
