@@ -410,9 +410,15 @@ def snapshot(root: Path) -> dict:
     traces = [summary for trace_id, parts in _trace_paths(evidence).items()
               if (summary := _read_trace(evidence, trace_id, parts))]
     traces.sort(key=lambda row: (row["date"], row["id"]), reverse=True)
-    return {"prs": _pr_rows(rows, _titles(evidence, rows)),
-            "runs": _run_rows(evidence, _round_scores(evidence, name)),
-            "traces": traces, "as_of": as_of}
+    result = {"prs": _pr_rows(rows, _titles(evidence, rows)),
+              "runs": _run_rows(evidence, _round_scores(evidence, name)),
+              "traces": traces, "as_of": as_of}
+    health = _object(_json(evidence, "upstream-ci", "queue-scan-health.json"))
+    if (as_of and health.get("board") == "stale"
+            and (failed_at := _timestamp(health.get("at")))
+            and failed_at >= _timestamp(as_of)):
+        result["board_stale"] = True
+    return result
 
 
 def trace(root: Path, id: str, *, include_messages: bool = True) -> dict | None:

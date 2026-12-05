@@ -85,6 +85,19 @@ class ConsoleDataTests(unittest.TestCase):
         self.assertEqual(empty["prs"], [])
         self.assertEqual(empty["as_of"], datetime.fromtimestamp(400, timezone.utc).isoformat())
 
+    def test_board_reports_a_failed_refresh_until_newer_evidence_is_published(self):
+        self.write("upstream-ci/queue-live-board.json", [pr()], at=100)
+        self.write("upstream-ci/queue-scan-health.json", {
+            "board": "stale", "at": datetime.fromtimestamp(150, timezone.utc).isoformat(),
+        })
+        failed = snapshot(self.root)
+        self.assertTrue(failed["board_stale"])
+        self.assertEqual(failed["prs"][0]["id"], PR)
+        self.write("upstream-ci/queue-live-board.json", [], at=200)
+        recovered = snapshot(self.root)
+        self.assertNotIn("board_stale", recovered)
+        self.assertEqual(recovered["prs"], [])
+
     def test_projects_safe_review_and_check_fields(self):
         self.write("upstream-ci/current.json", [pr(
             signals=[None, {"name": "Tests", "state": "success",

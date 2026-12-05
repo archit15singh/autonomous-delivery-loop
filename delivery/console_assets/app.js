@@ -783,7 +783,7 @@ function render() {
   el("#crumb").textContent = sections[page];
   document.title = "Foundry / " + sections[page];
   el("#boarddate").textContent = data.as_of
-    ? "Board snapshot · " + date(data.as_of)
+    ? (data.board_stale ? "Stale board snapshot · " : "Board snapshot · ") + date(data.as_of)
     : "Board snapshot unavailable";
   content.innerHTML =
     '<div class="eyebrow">Software factory</div><div class="titleline"><div><h1>' +
