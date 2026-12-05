@@ -13,6 +13,7 @@ from .github import PR_URL, gh_json
 from .revisions import FULL_REVISION
 from .upstream_actions import digest
 from .upstream_ci import FAILED, inspect_pr
+from .upstream_holds import STANDING_PR_HOLD, hold_keys
 from .upstream_next import pr_evidence, read, write
 from .upstream_outreach import send
 from .upstream_receipts import RECEIPT_FILE, WRITE_STAGES, ReceiptHistory
@@ -111,10 +112,8 @@ def route(item, policy, done, batches):
 
 
 def plan(state, policy, report, history):
-    entries = read(state / "engagement-holds.json", [])
-    holds = {(entry.get("repository") or entry["organization"]).casefold()
-             for entry in entries if entry["state"] == "do_not_engage"}
-    holds.add("https://github.com/nektos/act/pull/6265")
+    holds = hold_keys(read(state / "engagement-holds.json", []))
+    holds.add(STANDING_PR_HOLD)
     batches = {batch["pull_requests"][0]: batch for batch in policy.get("approved_outreach", [])}
     receipts = ReceiptHistory(history)
     results = []
