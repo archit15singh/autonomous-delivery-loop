@@ -13,7 +13,8 @@ from .patch_checkout import write_patch
 from .cli_output import write
 from .factory_definition import running_definition
 from .run_index import indexed_runs, run_record
-from .upstream import replay
+from .upstream import replay, reproduce
+from .test_realm import DEFAULT_TEMPLATE
 from .upstream_actions import ActionLedger
 from .github import LOOKUP_ERRORS, PR_URL, gh_json
 from .upstream_holds import hold_keys
@@ -40,6 +41,15 @@ def register(commands):
     upstream.add_argument("--repo", type=Path, required=True)
     upstream.add_argument("--contract", type=Path, required=True)
     upstream.add_argument("--output", type=Path, required=True)
+    upstream.add_argument("--realm", nargs="?", const=DEFAULT_TEMPLATE, type=Path,
+                          metavar="LIMA_YAML", help="run checks in disposable Lima VMs")
+    baseline = commands.add_parser("upstream-reproduce", help="check a reported behavior in a disposable Lima VM")
+    baseline.set_defaults(upstream_handler=reproduce_command)
+    baseline.add_argument("--repo", type=Path, required=True)
+    baseline.add_argument("--contract", type=Path, required=True)
+    baseline.add_argument("--output", type=Path, required=True)
+    baseline.add_argument("--realm", nargs="?", const=DEFAULT_TEMPLATE, default=DEFAULT_TEMPLATE, type=Path,
+                          metavar="LIMA_YAML", help="use a reviewed alternative Lima template")
     ready = commands.add_parser("upstream-prepare", help="verify a local upstream candidate and prepare its PR body")
     ready.set_defaults(upstream_handler=prepare_command)
     ready.add_argument("--repo", type=Path, required=True)
@@ -48,6 +58,7 @@ def register(commands):
     ready.add_argument("--evidence-url", required=True)
     ready.add_argument("--output", type=Path, required=True)
     ready.add_argument("--browser-proof", type=Path, help="exact-base and exact-head browser receipt")
+    ready.add_argument("--realm", nargs="?", const=DEFAULT_TEMPLATE, type=Path, metavar="LIMA_YAML")
     ready.add_argument("--runs", type=Path, help="index the verification in the factory run directory")
     ready.add_argument("--pr", help="GitHub PR URL for an indexed verification run")
     ci = commands.add_parser("upstream-ci", help="inspect each PR's current head and Actions runs")
@@ -168,7 +179,7 @@ def prepare_command(args, parser):
         factory = running_definition(factory_repo)["revision"] if args.runs else None
         started = time.monotonic()
         receipt = prepare(args.repo, args.contract, args.template, args.evidence_url,
-                          args.output, browser=args.browser_proof)
+                          args.output, browser=args.browser_proof, realm_template=args.realm)
         if args.runs:
             verified_files = {"readiness": "receipt.json"}
             if args.browser_proof and receipt["verdict"] == "verified":
@@ -184,7 +195,7 @@ def prepare_command(args, parser):
                          "metrics": {"wall_seconds": round(time.monotonic() - started, 3)},
                          "receipts": verified_files, "patch": "candidate.patch"})
             run_record(spec, args.runs)
-    except (OSError, ValueError, TypeError, KeyError, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
     print(receipt["verdict"], file=sys.stderr)
     return int(receipt["verdict"] != "verified")
@@ -240,7 +251,20 @@ def propose_command(args, parser):
 
 
 def replay_command(args, parser):
-    receipt = replay(args.repo, args.contract, args.output)
+    try:
+        receipt = replay(args.repo, args.contract, args.output, realm_template=args.realm)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        parser.error(str(exc))
     write(args.output / "receipt.json", receipt)
     print(receipt["verdict"], file=sys.stderr)
     return 0 if receipt["verdict"] == "verified" else 1
+
+
+def reproduce_command(args, parser):
+    try:
+        receipt = reproduce(args.repo, args.contract, args.output, args.realm)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        parser.error(str(exc))
+    write(args.output / "receipt.json", receipt)
+    print(receipt["verdict"], file=sys.stderr)
+    return int(receipt["verdict"] != "matched")

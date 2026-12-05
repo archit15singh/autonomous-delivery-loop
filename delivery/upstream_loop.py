@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 from urllib.parse import quote
 
+from . import upstream_realm_jobs
 from .github import PR_URL, gh_json
 from .revisions import FULL_REVISION
 from .upstream_actions import digest
@@ -32,7 +33,7 @@ RECIPE_OUTCOMES = {
 }
 
 
-def decision(item, action, *, owner="loop", reason, recipe=None, candidate=None, batch=None):
+def decision(item, action, *, owner="loop", reason, recipe=None, candidate=None, batch=None, proof=None):
     result = {"id": item["id"], "action": action, "owner": owner, "reason": reason,
               "head": item.get("head"), "base": item.get("base"), "signal": item.get("signal"),
               "evidence": item.get("evidence"), "repository": item.get("repository")}
@@ -46,6 +47,8 @@ def decision(item, action, *, owner="loop", reason, recipe=None, candidate=None,
         result["candidate"] = candidate
     if batch:
         result["batch"] = batch
+    if proof:
+        result["proof"] = proof
     result["key"] = digest(result)
     return result
 
@@ -93,13 +96,19 @@ def route(item, policy, done, batches):
         return decision(item, "configure_job", owner="operator",
                         reason="Choose a trusted verification or implementation job for this subject.")
 
+    observed = dict(done)
+    for phase in ("verify", "verify_candidate"):
+        if (recipe.get(phase, {}).get("adapter") == "test_realm"
+                and observed.get(phase, {}).get("backend") != "lima"):
+            observed.pop(phase, None)
+    done = observed
     if item["kind"] == "proposal" and "qualify" not in done:
         stage = "qualify"
     elif item["kind"] == "proposal" and done["qualify"]["outcome"] != "qualified":
         stage = "monitor"
-    elif item["kind"] == "pull_request" and "verify" not in done:
+    elif (item["kind"] == "pull_request" or "verify" in recipe) and "verify" not in done:
         stage = "verify"
-    elif item["kind"] == "pull_request" and done["verify"]["outcome"] != "reproduced":
+    elif "verify" in done and done["verify"]["outcome"] != "reproduced":
         stage = "monitor"
     elif "repair" not in done:
         stage = "repair"
@@ -117,7 +126,9 @@ def route(item, policy, done, batches):
         return decision(item, stage, owner="monitor", reason="The current evidence has a recorded outcome.")
     if stage not in recipe:
         return decision(item, "configure_job", owner="operator", reason=f"No trusted {stage} job is configured.")
-    return decision(item, stage, reason=f"Run the configured {stage} job.", candidate=candidate, **options)
+    proof = done.get({"repair": "verify", "publish": "verify_candidate"}.get(stage), {})
+    return decision(item, stage, reason=f"Run the configured {stage} job.",
+                    candidate=candidate, proof=proof, **options)
 
 
 def plan(state, policy, report, history):
@@ -140,9 +151,12 @@ def plan(state, policy, report, history):
             result.update(owner="operator", reason=f"{interruption} Review the attempt before retrying.")
         elif result["owner"] == "loop" and receipts.attempted(result):
             result.update(owner="monitor", reason="This exact decision already has an execution attempt.")
-        if (result["action"] in WRITE_STAGES and result["owner"] == "loop"
-                and result["action"] not in policy.get("authorized_writes", [])):
-            result.update(owner="operator", reason="This remote operation needs policy authorization.")
+        if result["action"] in WRITE_STAGES and result["owner"] == "loop":
+            needed = {result["action"]}
+            if posts_realm_evidence(result):
+                needed.add("post_realm_evidence")
+            if not needed.issubset(policy.get("authorized_writes", [])):
+                result.update(owner="operator", reason="This remote operation needs policy authorization.")
         results.append(result)
     rank = {"merge": 0, "publish": 1, "analyze_ci": 2, "verify_candidate": 3,
             "outreach": 4, "verify": 5, "repair": 6, "qualify": 7}
@@ -203,6 +217,12 @@ def run_recipe(action, timeout):
     return receipt
 
 
+def posts_realm_evidence(action):
+    job = action.get("recipe", {}).get("publish", {})
+    return (action["action"] == "publish" and action.get("head") and job.get("adapter") == "github_branch"
+            and job.get("post_realm_evidence"))
+
+
 def publish_branch(action):
     """Push the tested commit to an authorized branch and reconcile the GitHub PR."""
     job = action["recipe"]["publish"]
@@ -222,6 +242,17 @@ def publish_branch(action):
         raise ValueError("Upstream base moved after candidate verification")
 
     url = action["id"] if action.get("head") else None
+    proof = action.get("proof", {})
+    if action["recipe"].get("verify_candidate", {}).get("adapter") == "test_realm":
+        if proof.get("base") != base or proof.get("candidate") != candidate or not proof.get("realm_files"):
+            raise ValueError("Publication needs test realm evidence for this base and candidate")
+    files = proof.get("realm_files", {})
+    body = upstream_realm_jobs.verified_file(files["body"]) if files and not url else None
+    summary = None
+    if url and job.get("post_realm_evidence"):
+        if not files:
+            raise ValueError("Posting a test realm summary requires verified evidence")
+        summary = upstream_realm_jobs.verified_file(files["summary"])
     if url:
         _, number = PR_URL.fullmatch(url).groups()
         pr = gh_json("api", f"repos/{repo}/pulls/{number}")
@@ -236,7 +267,7 @@ def publish_branch(action):
         parent = (fork_repo.get("parent") or {}).get("full_name", "")
         if fork.casefold() != repo.casefold() and parent.casefold() != repo.casefold():
             raise ValueError("Publication head repository is not the configured base or its fork")
-        if not job["title"].strip() or not Path(job["body_file"]).read_text().strip():
+        if not job["title"].strip() or not (body or Path(job["body_file"]).read_text()).strip():
             raise ValueError("New PR needs a reviewed title and body file")
 
     remote = f"git@github.com:{fork}.git"
@@ -250,20 +281,41 @@ def publish_branch(action):
 
     if not url:
         head_ref = branch if fork.casefold() == repo.casefold() else f"{fork.split('/')[0]}:{branch}"
-        url = subprocess.check_output(
-            ["gh", "pr", "create", "-R", repo, "--base", job["base_branch"], "--head", head_ref,
-             "--title", job["title"], "--body-file", job["body_file"]],
-            text=True, timeout=60,
-        ).strip()
+        argv = ["gh", "pr", "create", "-R", repo, "--base", job["base_branch"], "--head", head_ref,
+                "--title", job["title"]]
+        if body is None:
+            url = subprocess.check_output([*argv, "--body-file", job["body_file"]],
+                                          text=True, timeout=60).strip()
+        else:
+            url = subprocess.run([*argv, "--body-file", "-"], input=body, capture_output=True,
+                                 check=True, text=True, timeout=60).stdout.strip()
     result = gh_json("pr", "view", url, "--json", "state,headRefOid")
     if result != {"state": "OPEN", "headRefOid": candidate}:
         raise ValueError("GitHub did not confirm the verified published head")
-    return {"outcome": "published", "candidate": candidate, "evidence": url, "url": url}
+    evidence = url
+    if summary is not None:
+        marker = f"<!-- adl-realm:{base}:{candidate} -->"
+        author = gh_json("api", "user")["login"]
+        pages = gh_json("api", "--paginate", "--slurp", f"repos/{repo}/issues/{number}/comments")
+        previous = next((comment["html_url"] for page in pages for comment in page
+                         if comment["user"]["login"] == author and marker in comment["body"]), None)
+        if previous:
+            evidence = previous
+        else:
+            if gh_json("pr", "view", url, "--json", "state,headRefOid") != result:
+                raise ValueError("The PR changed before its verification summary could be posted")
+            evidence = subprocess.run(
+                ["gh", "pr", "comment", url, "--body-file", "-"], input=f"{marker}\n{summary}",
+                capture_output=True, check=True, text=True, timeout=60,
+            ).stdout.strip()
+            if not re.fullmatch(re.escape(url) + r"#issuecomment-[0-9]+", evidence):
+                raise ValueError("GitHub did not return the verification comment URL")
+    return {"outcome": "published", "candidate": candidate, "evidence": evidence, "url": url}
 
 
 def execute(state, action, policy):
     kind = action["action"]
-    if action.get("issue") and kind in {"qualify", "repair", "verify_candidate", "publish"}:
+    if action.get("issue") and kind in {"qualify", "verify", "repair", "verify_candidate", "publish"}:
         coverage = issue_coverage(action["issue"])
         if coverage["route"] != "eligible":
             return {"outcome": "blocked", "evidence": coverage.get("related_prs") or action["issue"],
@@ -299,7 +351,12 @@ def execute(state, action, policy):
         return {"outcome": "merged", "evidence": result["mergeCommit"]["oid"]}
 
     if kind == "publish" and action["recipe"]["publish"].get("adapter") == "github_branch":
+        if (posts_realm_evidence(action)
+                and "post_realm_evidence" not in policy.get("authorized_writes", [])):
+            raise ValueError("Posting evidence on an existing PR requires policy authorization")
         return publish_branch(action)
+    if action["recipe"][kind].get("adapter") == "test_realm":
+        return upstream_realm_jobs.run(state, action)
     return run_recipe(action, policy.get("timeout_seconds", 600))
 
 
