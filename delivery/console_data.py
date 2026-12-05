@@ -22,6 +22,7 @@ _JSON_BYTES = 8 * 1024 * 1024
 _TRACE_BYTES = 4 * 1024 * 1024
 _EVENT_LIMIT = 250
 _MESSAGE_LIMIT = 2000
+_LIVE_BOARD = "queue-live-board.json"
 _ROUND = re.compile(r"round([0-9]{1,12})\.json")
 _SAFE_ID = re.compile(r"[a-f0-9]{64}")
 _ITEM_ID = re.compile(r"item_[0-9]{1,16}")
@@ -152,8 +153,8 @@ def _number(value):
     return None
 
 
-def _complete_round(rows):
-    if not isinstance(rows, list) or not rows:
+def _complete_round(rows, *, allow_empty=False):
+    if not isinstance(rows, list) or (not rows and not allow_empty):
         return False
     for row in rows:
         row = _object(row)
@@ -173,19 +174,20 @@ def _round(root):
         with console_files.directory(root, ("upstream-ci",)) as fd:
             for name in os.listdir(fd):
                 match = _ROUND.fullmatch(name)
-                if name != "current.json" and not match:
+                if name not in {"current.json", _LIVE_BOARD} and not match:
                     continue
                 try:
                     info = os.stat(name, dir_fd=fd, follow_symlinks=False)
                 except OSError:
                     continue
                 if stat.S_ISREG(info.st_mode):
-                    candidates.append((info.st_mtime_ns, int(match[1]) if match else -1, name))
+                    candidates.append((info.st_mtime_ns, name == _LIVE_BOARD,
+                                       int(match[1]) if match else -1, name))
     except OSError:
         pass
-    for _, _, name in sorted(candidates, reverse=True):
+    for _, _, _, name in sorted(candidates, reverse=True):
         source = console_files.read(root, ("upstream-ci", name), _JSON_BYTES)
-        if source and _complete_round(rows := _parse(source[0])):
+        if source and _complete_round(rows := _parse(source[0]), allow_empty=name == _LIVE_BOARD):
             return rows, name, _date(source[1])
     return [], None, None
 

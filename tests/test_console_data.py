@@ -71,6 +71,20 @@ class ConsoleDataTests(unittest.TestCase):
         self.assertEqual([(p["id"], p["title"]) for p in visible["prs"]],
                          [(PR, "Cached PR title"), (OTHER_PR, "another/repo #12")])
 
+    def test_live_campaign_board_and_invalid_refresh_fallback(self):
+        previous = "upstream-ci/current.json"
+        live = "upstream-ci/queue-live-board.json"
+        self.assertIsNone(snapshot(self.root)["as_of"])
+        self.write(previous, [pr(title="Previous")], at=100)
+        self.write(live, [pr(title="Live")], at=200)
+        self.assertEqual(snapshot(self.root)["prs"][0]["title"], "Live")
+        self.write(live, [pr(), None], at=300)
+        self.assertEqual(snapshot(self.root)["prs"][0]["title"], "Previous")
+        self.write(live, [], at=400)
+        empty = snapshot(self.root)
+        self.assertEqual(empty["prs"], [])
+        self.assertEqual(empty["as_of"], datetime.fromtimestamp(400, timezone.utc).isoformat())
+
     def test_projects_safe_review_and_check_fields(self):
         self.write("upstream-ci/current.json", [pr(
             signals=[None, {"name": "Tests", "state": "success",
