@@ -784,7 +784,7 @@ function render() {
   document.title = "Foundry / " + sections[page];
   el("#boarddate").textContent = data.as_of
     ? "Board snapshot · " + date(data.as_of)
-    : "";
+    : "Board snapshot unavailable";
   content.innerHTML =
     '<div class="eyebrow">Software factory</div><div class="titleline"><div><h1>' +
     (page === "overview" ? "Factory overview" : sections[page]) +
