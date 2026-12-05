@@ -14,7 +14,7 @@ from .revisions import FULL_REVISION
 from .upstream_actions import digest
 from .upstream_ci import FAILED, inspect_pr
 from .upstream_holds import STANDING_PR_HOLD, hold_keys
-from .upstream_next import pr_evidence, read, write
+from .upstream_next import pr_evidence, pr_signal, read, write
 from .upstream_outreach import send
 from .upstream_receipts import RECEIPT_FILE, WRITE_STAGES, ReceiptHistory
 
@@ -35,6 +35,8 @@ def decision(item, action, *, owner="loop", reason, recipe=None, candidate=None,
     result = {"id": item["id"], "action": action, "owner": owner, "reason": reason,
               "head": item.get("head"), "base": item.get("base"), "signal": item.get("signal"),
               "evidence": item.get("evidence"), "repository": item.get("repository")}
+    if "discussion_gate" in item:
+        result["discussion_gate"] = item["discussion_gate"]
     if recipe:
         result["recipe"] = recipe
     if candidate:
@@ -127,6 +129,8 @@ def plan(state, policy, report, history):
             result = route(item, policy, receipts.outcomes_for(item), batches)
         if receipts.requires_reconciliation(result):
             result.update(owner="operator", reason="Reconcile the previous write attempt with GitHub.")
+        elif result["owner"] == "loop" and (interruption := receipts.interruption(result)):
+            result.update(owner="operator", reason=f"{interruption} Review the attempt before retrying.")
         elif result["owner"] == "loop" and receipts.attempted(result):
             result.update(owner="monitor", reason="This exact decision already has an execution attempt.")
         if (result["action"] in WRITE_STAGES and result["owner"] == "loop"
@@ -149,6 +153,8 @@ def inspect(action):
                   "base": review.get("base_tip")}
     if action.get("base") and action["base"] != review.get("base_tip"):
         raise ValueError("The upstream base changed after planning. Refresh the queue.")
+    if pr_signal(normalized) != action.get("discussion_gate", action.get("signal")):
+        raise ValueError("The live PR gate changed after planning. Refresh the queue.")
     if action["evidence"] and pr_evidence(normalized) != action["evidence"]:
         raise ValueError("PR evidence changed after planning. Refresh the queue.")
     return live
@@ -250,9 +256,9 @@ def publish_branch(action):
 
 def execute(state, action, policy):
     kind = action["action"]
+    live = inspect(action) if action.get("head") else None
     if kind == "outreach":
         return {"outcome": "posted", "evidence": send(state, action["batch"])}
-    live = inspect(action) if action.get("head") else None
     if kind == "analyze_ci":
         failures = [check for check in live["signals"] if check["state"] in FAILED]
         if not failures:
@@ -302,7 +308,13 @@ def cycle(state, policy, *, apply=False):
         receipt = {"decision": selected, "at": datetime.now(timezone.utc).isoformat()}
         history[selected["key"]] = receipt
         write(path, history)
-        receipt["result"] = execute(state, selected, policy)
+        try:
+            receipt["result"] = execute(state, selected, policy)
+        except subprocess.TimeoutExpired:
+            if selected["action"] not in WRITE_STAGES:
+                receipt["result"] = {"outcome": "interrupted", "reason": "The local action timed out."}
+                write(path, history)
+            raise
         write(path, history)
         return {"selected": selected, "applied": True, "result": receipt["result"]}
 
