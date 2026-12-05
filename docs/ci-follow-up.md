@@ -208,3 +208,10 @@ before publication. Use `python3 -m delivery.upstream_next "$state" record --hel
 to record evidence at each transition. The stages are candidate, qualified,
 implementation, verification, ready, and published. Record the published URL
 so the monitor picks it up on the next pass. Record the next owner and repeat.
+
+An interrupted local action appears in the autonomous plan with operator
+ownership. Inspect the recorded decision and any local job artifacts before
+recording a verified result or clearing that reservation for an intentional
+retry with the scheduler stopped. A timed-out remote write stays unresolved
+until the operator checks GitHub for the actual result, including when the
+PR head has changed.
