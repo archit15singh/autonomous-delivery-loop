@@ -13,7 +13,7 @@ from . import canary, product_runtime, runtime_cli
 from .revisions import FULL_REVISION, git
 from .local_codex import MAX_SUBAGENTS
 from .factory_definition import definition
-from .factory_outcomes import outcome_report
+from .factory_outcomes import outcome_report, resolve_merge_bases
 from . import factory_issue as issue_delivery
 from . import factory_feedback as feedback
 from . import review_improvement
@@ -48,6 +48,8 @@ def register(commands):
     outcomes.add_argument("--ci", type=Path, required=True)
     outcomes.add_argument("--lifecycle", type=Path, required=True)
     outcomes.add_argument("--observations", type=Path)
+    outcomes.add_argument("--resolve-merge-bases", action="store_true",
+                          help="read two-parent merge commits from GitHub to establish the merge baseline")
     outcomes.add_argument("--production-environment", required=True)
     lifecycle = actions.add_parser("lifecycle")
     lifecycle.add_argument("--repository", required=True)
@@ -193,7 +195,10 @@ def dispatch(args):
     if op == "definition":
         return definition(args.repo, args.revision), 0
     if op == "outcome-report":
-        return outcome_report(args.runs, read(args.ci), read(args.lifecycle),
+        prs = read(args.ci)
+        if args.resolve_merge_bases:
+            prs = resolve_merge_bases(prs)
+        return outcome_report(args.runs, prs, read(args.lifecycle),
                               read(args.observations) if args.observations else [],
                               args.production_environment), 0
     if op == "lifecycle":

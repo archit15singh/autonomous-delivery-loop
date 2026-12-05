@@ -5,6 +5,7 @@ from statistics import median
 
 from .run_index import assess_process, entries, index_spool, indexed_runs, run_record
 
+from .replay_evidence import readiness_verified
 
 def mine(directory, *, minimum=2):
     """A cluster produces a proposal brief. Review and independent replay govern adoption."""
@@ -39,8 +40,8 @@ def measure(directory):
         cohorts[run["factory_revision"]].append(run)
     result = []
     for revision, runs in sorted(cohorts.items()):
-        verified = [run for run in runs if any(run["outcome"].get(kind) == "verified"
-                    for kind in ("readiness", "runtime", "workflow")) and
+        verified = [run for run in runs if (readiness_verified(run, run.get("base")) or any(
+            run["outcome"].get(kind) == "verified" for kind in ("runtime", "workflow"))) and
                     not any(run["outcome"].get(kind) == "failed"
                             for kind in ("readiness", "runtime", "workflow", "browser"))]
         changes = {(run["pr"], run["head"]) for run in verified}

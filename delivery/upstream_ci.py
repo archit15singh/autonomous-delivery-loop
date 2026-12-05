@@ -1,10 +1,10 @@
 """Read current upstream CI and identify the next action for each pull request."""
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
 
 from .github import LOOKUP_ERRORS, PR_URL, gh_json
 from .revisions import FULL_REVISION
+from .replay_evidence import replay_status
 
 PASS = {"success", "neutral", "skipped"}
 APPROVAL = {"action_required", "waiting"}
@@ -238,22 +238,9 @@ def attach_local_replay(records, runs):
     for record in records:
         if record.get("state") != "OPEN":
             continue
-        attempts = indexed[record["url"].lower()]
-        same_head = [run for run in attempts if run["head"] == record["head"]]
-        exact = [run for run in same_head if run.get("base") == record["base"]]
-        latest = max(exact or same_head or attempts, key=lambda run: datetime.fromisoformat(
-            run["finished_at"]), default=None)
-        evidence = {"status": "unindexed"}
+        status, latest = replay_status(indexed[record["url"].lower()], record["head"], record["base"])
+        evidence = {"status": status}
         if latest:
-            if exact:
-                outcome = latest["outcome"]
-                browser_verified = ("browser" not in outcome or (
-                    outcome["browser"] == "verified"
-                    and latest.get("provenance", {}).get("browser_base") == record["base"]))
-                verified = outcome["readiness"] == "verified" and browser_verified
-                status = "verified" if verified else "unverified"
-            else:
-                status = "baseline_needs_replay" if same_head else "head_needs_replay"
-            evidence = {"status": status, "run_id": latest["id"], "head": latest["head"],
-                        "base": latest.get("base"), "finished_at": latest["finished_at"]}
+            evidence.update(run_id=latest["id"], head=latest["head"], base=latest.get("base"),
+                            finished_at=latest["finished_at"])
         record["local_replay"] = evidence

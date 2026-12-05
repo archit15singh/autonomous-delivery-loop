@@ -2,6 +2,8 @@
 from collections import Counter
 from datetime import datetime
 
+from .github import LOOKUP_ERRORS, PR_URL, gh_json
+from .replay_evidence import replay_status
 from .revisions import FULL_REVISION
 from .run_index import entries
 
@@ -30,6 +32,24 @@ def timestamp(value):
     return time
 
 
+def resolve_merge_bases(rows):
+    """Attest the baseline only for merges with the submitted head as second parent."""
+    for row in rows:
+        if (row.get("state") != "MERGED" or row.get("merge_base")
+                or not FULL_REVISION.fullmatch(row.get("merge_commit") or "")):
+            continue
+        repo, _ = PR_URL.fullmatch(row["url"]).groups()
+        try:
+            commit = gh_json("api", f"repos/{repo}/commits/{row['merge_commit']}")
+            parents = [parent["sha"] for parent in commit["parents"]]
+            if (commit["sha"] == row["merge_commit"] and len(parents) == 2
+                    and parents[1] == row["head"] and FULL_REVISION.fullmatch(parents[0])):
+                row["merge_base"] = parents[0]
+        except LOOKUP_ERRORS:
+            continue
+    return rows
+
+
 def outcome_report(directory, prs, lifecycle, observations, production_environment):
     if not production_environment:
         raise ValueError("name the owned production environment explicitly")
@@ -50,12 +70,14 @@ def outcome_report(directory, prs, lifecycle, observations, production_environme
             continue
         attempts = indexed_prs.get(url, [])
         head = row["head"]
-        verified = bool(FULL_REVISION.fullmatch(head or "")) and any(
-            run["head"] == head and run["outcome"].get("readiness") == "verified"
-            and run["outcome"].get("browser") != "failed" for run in attempts
-        )
+        merge_base = row.get("merge_base")
+        if FULL_REVISION.fullmatch(head or "") and row.get("merged_at"):
+            status, _ = replay_status(attempts, head, merge_base, cutoff=timestamp(row["merged_at"]))
+        else:
+            status = "merge_identity_unknown"
         upstream.append({"pr": row["url"], "head": head, "merge_commit": row["merge_commit"],
-                         "merged_at": row["merged_at"], "readiness_verified": verified,
+                         "merged_at": row["merged_at"], "merge_base": merge_base,
+                         "readiness_status": status, "readiness_verified": status == "verified",
                          "metrics": metric_coverage(attempts)})
     owned = []
     # A staging lifecycle snapshot cannot stand in for a configured production environment.

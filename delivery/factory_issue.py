@@ -280,6 +280,32 @@ def locked_attempt(repo, ledger, root, plan, key, retry_generation, index):
             yield decision
 
 
+@contextmanager
+def dispatch_timing(output, started, *, resumed):
+    path = output / "dispatch-timing.json"
+    dispatches = json.loads(path.read_text()) if path.is_file() else (
+        [{"wall_seconds": None}] if resumed else []
+    )
+    timing = {"wall_seconds": None}
+    dispatches.append(timing)
+    record(path, dispatches)
+    try:
+        yield timing
+    finally:
+        timing["wall_seconds"] = round(time.monotonic() - started, 3)
+        record(path, dispatches)
+
+
+def measured_wall_seconds(root, key, attempt):
+    seconds = []
+    for number in range(1, attempt + 1):
+        path = attempt_dir(root, key, number) / "dispatch-timing.json"
+        if not path.is_file():
+            return None
+        seconds.extend(dispatch["wall_seconds"] for dispatch in json.loads(path.read_text()))
+    return round(sum(seconds), 3) if seconds and None not in seconds else None
+
+
 def run_issue(repo, url, spec, approval, ledger_path, output, model, timeout, index=None, *,
               retry_generation=None, subagents=0):
     started = time.monotonic()
@@ -298,26 +324,37 @@ def run_issue(repo, url, spec, approval, ledger_path, output, model, timeout, in
         raise ValueError("use a macOS runner with Python installed outside the home directory")
     ledger = ActionLedger(ledger_path)
     key = digest(plan)
-    with locked_attempt(repo, ledger, output.resolve(), plan, key, retry_generation, index) as attempt:
+    root = output.resolve()
+    with locked_attempt(repo, ledger, root, plan, key, retry_generation, index) as attempt:
         if not isinstance(attempt, IssueAttempt):
             return attempt
         output = attempt.output
         candidate = attempt.candidate
-        if candidate is None:
-            frozen_spec = output / "contract.json"
-            frozen_spec.write_bytes(spec.read_bytes())
-            if Contract.read(frozen_spec).digest != plan["spec_sha256"]:
-                raise ValueError("specification changed during dispatch")
-            record(output / "approval.json", grant)
-            candidate = generate(repo, output, plan, frozen_spec, model, timeout, key)
-            ledger.verify_issue_attempt(url, attempt.number, candidate)
-        record(output / "verified-head.json", {"candidate": candidate})
-        if issue_plan(url, spec, subagents) != plan:
-            return {"state": "stale_before_publication", "candidate": candidate}
-        pr = publish(repo, output, plan, candidate)
+        with dispatch_timing(output, started, resumed=candidate is not None) as timing:
+            if candidate is None:
+                frozen_spec = output / "contract.json"
+                frozen_spec.write_bytes(spec.read_bytes())
+                if Contract.read(frozen_spec).digest != plan["spec_sha256"]:
+                    raise ValueError("specification changed during dispatch")
+                record(output / "approval.json", grant)
+                generation_started = time.monotonic()
+                try:
+                    candidate = generate(repo, output, plan, frozen_spec, model, timeout, key)
+                finally:
+                    timing["generation_seconds"] = round(time.monotonic() - generation_started, 3)
+                ledger.verify_issue_attempt(url, attempt.number, candidate)
+            record(output / "verified-head.json", {"candidate": candidate})
+            if issue_plan(url, spec, subagents) != plan:
+                return {"state": "stale_before_publication", "candidate": candidate}
+            publication_started = time.monotonic()
+            try:
+                pr = publish(repo, output, plan, candidate)
+            finally:
+                timing["publication_seconds"] = round(time.monotonic() - publication_started, 3)
         result = {"state": "published", "issue": url, "pr": pr, "head": candidate,
                   "base": plan["base"], "approval": key, "generation_attempt": attempt.number,
-                  "wall_seconds": round(time.monotonic() - started, 3),
+                  "wall_seconds": measured_wall_seconds(root, key, attempt.number),
+                  "dispatch_wall_seconds": timing["wall_seconds"],
                   "human_approvals": 1, "finished_at": datetime.now(timezone.utc).isoformat()}
         ledger.finish_once("owned_issue", url, key, result)
         record_publication(repo, output, result, index)
