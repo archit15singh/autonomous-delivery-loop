@@ -21,6 +21,25 @@ python3 -m delivery stage --contract contracts/pilot.json --bundle .adl/bundle \
 
 Open `.adl/evidence.json` to see the verification result and the revision and deployment it applies to. Start with the [pilot outcome contract](contracts/pilot.json) to see what the verifier checks.
 
+## Preview an autonomous decision
+
+From the repository root, run:
+
+```sh
+sh scripts/demo-queue.sh
+```
+
+The script builds a disposable queue, prints the selected `qualify` decision, then runs a local fixture and displays its saved `no_candidate` receipt. It needs Python 3.11 or later and temporary storage. The example uses no GitHub token, agent credentials or network access.
+
+For an existing campaign, preview the recorded queue using the actual policy for that state directory:
+
+```sh
+state="$PWD/.adl/upstream-ci"
+python3 -m delivery.upstream_loop "$state" --policy "$state/autonomous-loop-policy.json"
+```
+
+Preview writes the local plan. [The campaign runbook](docs/ci-follow-up.md#run-the-upstream-work-loop) covers refreshing GitHub evidence and recording decisions. Authenticated GitHub reads and policy-authorized execution require their own configured access.
+
 ## See a change through delivery
 
 - [Live delivery record](docs/live-delivery.md) shows how a candidate went from a failed runtime check through repair and independent verification.
