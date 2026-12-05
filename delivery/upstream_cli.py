@@ -16,6 +16,7 @@ from .run_index import indexed_runs, run_record
 from .upstream import replay
 from .upstream_actions import ActionLedger
 from .github import LOOKUP_ERRORS, PR_URL, gh_json
+from .upstream_holds import hold_keys
 from .upstream_learning import learn
 from .upstream_queue import refresh_queue
 from .upstream_ci import attach_local_replay, inspect_prs
@@ -112,10 +113,7 @@ def learning_command(args, parser):
     if not 1 <= args.days <= 365:
         parser.error("--days must be 1–365")
     try:
-        holds = set()
-        for entry in json.loads(args.holds.read_text()):
-            if entry["state"] == "do_not_engage":
-                holds.add((entry.get("repository") or entry["organization"]).casefold())
+        holds = hold_keys(json.loads(args.holds.read_text()))
         report = learn(gh_json("api", "user")["login"], args.days, holds)
         write(args.output, report)
     except LOOKUP_ERRORS as exc:

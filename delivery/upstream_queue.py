@@ -8,6 +8,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .github import PR_URL, gh_json
+from .upstream_holds import hold_keys
 
 
 def repository_reputation(roster):
@@ -109,9 +110,7 @@ def build_queue(board, roster, priorities, learning, holds, previous, reputation
 
 def refresh_queue(args):
     previous = json.loads(args.output.read_text()) if args.output.exists() else {}
-    entries = json.loads(args.holds.read_text())
-    holds = {(entry.get("repository") or entry["organization"]).casefold()
-             for entry in entries if entry["state"] == "do_not_engage"}
+    holds = hold_keys(json.loads(args.holds.read_text()))
     holds.update(url.casefold() for url in args.hold_pr)
     with args.priorities.open() as file:
         priorities = {row["repository"].casefold(): row for row in csv.DictReader(file, delimiter="\t")}

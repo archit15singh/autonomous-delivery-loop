@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .github import PR_URL, gh_json
 from .upstream_ci import inspect_pr
+from .upstream_holds import STANDING_PR_HOLD, hold_keys
 from .upstream_next import read, write
 from .upstream_reviewers import GATES, gate, pages
 
@@ -81,10 +82,8 @@ def send(state, batch):
     path = state / "outreach-receipts.json"
     with (state / ".reviewer-tag.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        entries = read(state / "engagement-holds.json", [])
-        holds = {(entry.get("repository") or entry["organization"]).casefold()
-                 for entry in entries if entry["state"] == "do_not_engage"}
-        holds.add("https://github.com/nektos/act/pull/6265")
+        holds = hold_keys(read(state / "engagement-holds.json", []))
+        holds.add(STANDING_PR_HOLD)
         receipts = read(path, [])
         now = datetime.now(timezone.utc)
         validate_batch(batch, holds, receipts, now)
