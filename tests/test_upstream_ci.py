@@ -68,6 +68,28 @@ class UpstreamCITests(unittest.TestCase):
         self.assertEqual(record["merge_commit"], "c" * 40)
         github.assert_called_once()
 
+    @patch("delivery.upstream_ci.gh_json")
+    def test_recent_merged_row_reuses_observation_without_reusing_open_data(self, github):
+        from datetime import datetime, timedelta, timezone
+
+        observed = datetime.now(timezone.utc)
+        merged = {"url": URL, "head": HEAD, "base": "b" * 40, "merge_commit": "c" * 40,
+                  "state": "MERGED", "action": "closed", "signals": [],
+                  "observed_at": observed.isoformat()}
+        (cached,) = inspect_prs([URL], review=True, previous=[merged])
+        self.assertEqual(cached["observation"], "cached_merge")
+        self.assertEqual(cached["observed_at"], merged["observed_at"])
+        github.assert_not_called()
+
+        for previous in ({**merged, "state": "OPEN"},
+                         {**merged, "observed_at": (observed - timedelta(days=2)).isoformat()}):
+            with self.subTest(previous=previous):
+                github.side_effect = [self.pr, []]
+                (fresh,) = inspect_prs([URL], previous=[previous])
+                self.assertEqual(fresh["state"], "OPEN")
+                self.assertNotIn("observation", fresh)
+        self.assertEqual(github.call_count, 4)
+
     def test_failure_pending_and_missing_evidence(self):
         cases = [
             (["action_required", "timed_out"], "investigate_failure"),

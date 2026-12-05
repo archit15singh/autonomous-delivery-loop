@@ -199,7 +199,23 @@ The selector returns a JSON task, or `null` when no eligible task exists. It
 prioritizes actionable active PRs. When those are waiting, it advances the
 most mature eligible proposal before starting another. Pass `--allow-publish`
 only when the operator already has authorization to publish. The selector
-and scheduled refresh are read-only on GitHub.
+does not write to GitHub.
+
+The monitor reads GitHub and refreshes the local board, next steps and reviewer
+candidates. The default dispatch writes pending events to `upstream-events.json`.
+Setting `DELIVERY_EVENT_RUNNER` executes one event and records its result or a
+timeout interruption there. A configured policy, selected by
+`DELIVERY_LOOP_POLICY` or the state directory's `autonomous-loop-policy.json`,
+can instead apply one policy-authorized action and write
+`autonomous-loop-receipts.json`. Explicitly choosing both modes fails before
+refresh. A timed-out external event needs reconciliation before replay.
+
+Check `queue-scan-health.json` for scan attempts, cached merges, reviewer
+availability and whether the board is fresh or stale. A failed or partial scan
+preserves the previous board and skips dispatch. Recent merged observations may
+be reused for one day. Open PR checks and action-time preflight still fetch
+current GitHub evidence. Reviewer candidates are cached per unchanged PR for one
+day and contact eligibility is checked again before outreach.
 
 Before acting on an existing PR, verify its head, read the complete discussion
 and review threads, and check related PRs. For proposals, confirm the issue,

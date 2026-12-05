@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from delivery.upstream_reviewers import discover, outreach_batches
+from delivery.upstream_reviewers import discover, outreach_batches, reviewer_candidates
 
 
 class ReviewerDiscoveryTests(unittest.TestCase):
@@ -32,3 +32,19 @@ class ReviewerDiscoveryTests(unittest.TestCase):
         batches = outreach_batches(results)
         self.assertEqual(len(batches), 1)
         self.assertEqual(batches[0]["pull_requests"], list(results)[:2])
+
+    @patch("delivery.upstream_reviewers.discover", return_value={"candidates": []})
+    @patch("delivery.upstream_reviewers.repository_history", return_value=[])
+    def test_cache_is_per_pr_and_rechecks_only_changed_inputs(self, history, discover):
+        pending = [{"url": f"https://github.com/example/repo/pull/{number}", "head": "a",
+                    "ci_action": "await_maintainer_review", "updated_at": "first"}
+                   for number in (1, 2)]
+        cached = reviewer_candidates(pending, {}, 100)
+        self.assertEqual((history.call_count, discover.call_count), (1, 2))
+        self.assertEqual(reviewer_candidates(pending, cached, 200), cached)
+        self.assertEqual((history.call_count, discover.call_count), (1, 2))
+        pending[1]["updated_at"] = "second"
+        refreshed = reviewer_candidates(pending, cached, 300)
+        self.assertEqual((history.call_count, discover.call_count), (2, 3))
+        self.assertEqual(refreshed[pending[0]["url"]]["observed_at"], 100)
+        self.assertEqual(refreshed[pending[1]["url"]]["observed_at"], 300)

@@ -1,4 +1,5 @@
 import json
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -42,6 +43,20 @@ class UpstreamEventTests(unittest.TestCase):
             self.assertEqual(events[1]["action"]["tier"], "backburner")
             self.assertEqual(events[1]["action"]["owner"], "contributor")
             self.assertEqual(events[1]["action"]["state"], "changes_requested")
+
+    def test_timed_out_runner_is_visible_and_not_retried(self):
+        with tempfile.TemporaryDirectory() as root:
+            state = Path(root)
+            write(state / "focus.json", {"review_at": "2099-01-01T00:00:00Z"})
+            write(state / "next-steps.json", {"items": []})
+            with patch("delivery.upstream_events.subprocess.run",
+                       side_effect=subprocess.TimeoutExpired(["/runner"], 1)) as run:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    dispatch(state, "/runner", timeout=1)
+                dispatch(state, "/runner", timeout=1)
+            run.assert_called_once()
+            (record,) = read(state / "upstream-events.json", {}).values()
+            self.assertEqual(record["interruption"], {"reason": "runner_timeout", "timeout_seconds": 1})
 
     def test_base_advance_invalidates_branch_refresh_evidence(self):
         from datetime import datetime, timezone

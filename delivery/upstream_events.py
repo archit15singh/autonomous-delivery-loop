@@ -40,7 +40,7 @@ def next_event(report, focus, completed, now):
     return None if event["id"] in completed else event
 
 
-def dispatch(state, runner=None):
+def dispatch(state, runner=None, *, timeout=600):
     path = state / "upstream-events.json"
     with (state / ".upstream-events.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -60,11 +60,12 @@ def dispatch(state, runner=None):
                 event = {"id": event_id, "kind": "merge", "action": item}
                 ledger[event_id] = {"event": event, "queued_at": now.isoformat()}
                 write(path, ledger)
-        seen = {key for key, record in ledger.items() if "result" in record}
+        seen = {key for key, record in ledger.items() if "result" in record or "interruption" in record}
         event = next_event(report, focus, seen, now)
         if runner and now < datetime.fromisoformat(focus["review_at"]):
             pending_merge = next((record["event"] for record in ledger.values()
-                                  if record["event"]["kind"] == "merge" and "result" not in record), None)
+                                  if record["event"]["kind"] == "merge"
+                                  and "result" not in record and "interruption" not in record), None)
             if pending_merge:
                 event = pending_merge
         if event and event["kind"] == "cutoff" and focus.get("author"):
@@ -77,8 +78,13 @@ def dispatch(state, runner=None):
         write(path, ledger)
         if not runner:
             return
-        result = subprocess.run([runner, str(state.resolve())], input=json.dumps(event),
-                                text=True, stdout=subprocess.PIPE, check=True)
+        try:
+            result = subprocess.run([runner, str(state.resolve())], input=json.dumps(event),
+                                    text=True, stdout=subprocess.PIPE, check=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            record["interruption"] = {"reason": "runner_timeout", "timeout_seconds": timeout}
+            write(path, ledger)
+            raise
         outcome = json.loads(result.stdout)
         allowed = {"verified"} if event["kind"] == "cutoff" else OUTCOMES
         if (outcome.get("outcome") not in allowed or
@@ -94,8 +100,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("state", type=Path)
     parser.add_argument("--runner", help="Executable receiving one JSON event on stdin")
+    parser.add_argument("--timeout", type=int, default=600, metavar="SECONDS")
     args = parser.parse_args()
-    dispatch(args.state, args.runner)
+    if args.timeout < 1:
+        parser.error("--timeout must be positive")
+    try:
+        dispatch(args.state, args.runner, timeout=args.timeout)
+    except subprocess.TimeoutExpired:
+        parser.error("The event runner timed out. Reconcile the recorded interruption before retrying.")
 
 
 if __name__ == "__main__":
