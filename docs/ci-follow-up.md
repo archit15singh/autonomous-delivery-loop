@@ -241,6 +241,14 @@ never reference the issue. Check related work and reproduce on current main
 before qualifying. Run `check-issue` again immediately before a manual push
 or PR creation. Existing PR follow-up continues through the regular queue.
 
+If a merged PR only references the issue, read its diff and reproduce the
+problem on current upstream. During qualification, pass
+`--reviewed-reference <merged-pr-url>` for each confirmed non-fix and explain
+the finding in `--evidence`. The proposal saves those exact references and
+rechecks coverage before implementation and publication. A new unresolved
+reference, an open related PR, a linked fix, or an incomplete lookup still
+blocks progression.
+
 Use `record --help` to record evidence at each transition. The stages are candidate, qualified,
 implementation, verification, ready, and published. Record the published URL
 so the monitor picks it up on the next pass. Record the next owner and repeat.

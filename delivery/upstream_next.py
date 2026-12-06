@@ -169,11 +169,19 @@ def record(state, args, now):
             current["issue"] = args.issue
     elif args.repository or args.issue or args.status not in TRANSITIONS.get(current["state"], set()):
         raise ValueError("Invalid proposal transition")
+    new_reviews = getattr(args, "reviewed_reference", [])
+    reviewed = current.get("reviewed_non_fixes", [])
+    if new_reviews:
+        if args.status != "qualified" or not current.get("issue") or not args.evidence.strip():
+            raise ValueError("Reviewed references require an issue-backed qualification and evidence")
+        reviewed = sorted(set(reviewed) | set(new_reviews))
     if current.get("issue") and args.status in {"qualified", "implementation", "ready"}:
-        coverage = issue_coverage(current["issue"])
+        coverage = issue_coverage(current["issue"], reviewed_non_fixes=reviewed)
         if coverage["route"] != "eligible":
             links = " ".join(coverage.get("related_prs", []))
             raise ValueError(f"Issue coverage blocks this transition: {coverage['reason']} {links}".rstrip())
+    if new_reviews:
+        current["reviewed_non_fixes"] = reviewed
     if args.status == "published":
         match = PR_URL.fullmatch(args.pr or "")
         if not match or match[1].casefold() != current["repository"].casefold():
@@ -212,12 +220,19 @@ def main():
     update.add_argument("--issue", help="Same-repository GitHub issue URL for a new proposal")
     update.add_argument("--pr")
     update.add_argument("--evidence", required=True)
+    update.add_argument("--reviewed-reference", action="append", default=[],
+                        help="On qualification, record an exact merged PR URL whose diff does not fix the issue")
     args = parser.parse_args()
     state = args.state
     now = datetime.now(timezone.utc).isoformat()
     try:
         if args.command == "check-issue":
-            print(json.dumps({"issue": args.issue, **issue_coverage(args.issue)}))
+            proposals = read(state / "proposals.json", {})
+            reviewed = next((item.get("reviewed_non_fixes", []) for item in proposals.values()
+                             if item.get("issue", "").casefold() == args.issue.casefold()
+                             and item["state"] != "dropped"), [])
+            coverage = issue_coverage(args.issue, reviewed_non_fixes=reviewed)
+            print(json.dumps({"issue": args.issue, **coverage}))
             return
         with (state / ".next-steps.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)

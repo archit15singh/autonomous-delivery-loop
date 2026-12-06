@@ -65,3 +65,26 @@ class IssueCoverageTests(unittest.TestCase):
             self.assertEqual(issue_coverage(ISSUE), {
                 "route": "wait", "reason": "issue_coverage_incomplete",
             })
+
+    @patch("delivery.work_intake.gh_json")
+    def test_reviewed_merged_reference_only_clears_that_ambiguous_pr(self, github):
+        other = {**reference("MERGED"), "url": "https://github.com/example/repo/pull/44"}
+        github.side_effect = [
+            response(refs=[reference("MERGED")]),
+            response(refs=[reference("MERGED"), other]),
+            response(refs=[reference("MERGED"), {**other, "state": "OPEN"}]),
+            response(linked=[{"url": PR, "state": "MERGED"}]),
+            response(refs=[reference("MERGED")], more_links=True),
+            response(),
+        ]
+        for route, reason in (
+            ("eligible", "no_recorded_fix"),
+            ("wait", "merged_reference_needs_review"),
+            ("skip", "existing_open_pr"),
+            ("skip", "already_solved"),
+            ("wait", "issue_coverage_incomplete"),
+            ("wait", "reviewed_reference_not_found"),
+        ):
+            with self.subTest(reason=reason):
+                result = issue_coverage(ISSUE, reviewed_non_fixes=[PR])
+                self.assertEqual((result["route"], result["reason"]), (route, reason))
