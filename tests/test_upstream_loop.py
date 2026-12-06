@@ -95,6 +95,17 @@ class AutonomousLoopTests(unittest.TestCase):
             self.assertEqual([(a["action"], a["owner"]) for a in actions],
                              [("analyze_ci", "loop"), ("monitor", "monitor")])
 
+    def test_dco_signoff_is_monitored_for_the_author(self):
+        url = "https://github.com/example/repo/pull/1"
+        row = {"url": url, "repository": "example/repo", "head": "a" * 40,
+               "tier": "active", "ci_action": "await_author_signoff"}
+        report = project({"pull_requests": [row]}, {}, {}, "now")
+        [item] = report["items"]
+        self.assertEqual((item["state"], item["owner"], item["runnable"]), ("author_signoff", "user", False))
+        with tempfile.TemporaryDirectory() as root:
+            [action] = plan(Path(root), {}, report, {})
+        self.assertEqual((action["action"], action["owner"]), ("monitor", "user"))
+
     def test_receipt_outcomes_only_advance_the_matching_evidence(self):
         with tempfile.TemporaryDirectory() as root:
             state = Path(root)

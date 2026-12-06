@@ -34,6 +34,8 @@ PR_ACTIONS = {
     "investigate_failure": ("ci_failed", "contributor", "Investigate the failing check on the current head."),
     "complete_draft_requirements": ("draft", "contributor", "Verify the remaining draft requirements."),
     "await_approval": ("workflow_approval", "maintainer", "Wait for maintainer workflow approval."),
+    "await_author_signoff": ("author_signoff", "user",
+                             "Read the DCO check and wait for the commit author to resolve the sign-off."),
     "await_maintainer_review": ("review_pending", "maintainer", "Monitor for maintainer review."),
     "await_maintainer_merge": ("merge_pending", "maintainer", "Monitor for the maintainer merge decision."),
     "wait_for_ci": ("ci_pending", "github", "Monitor checks for the current head."),

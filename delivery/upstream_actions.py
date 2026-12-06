@@ -10,7 +10,7 @@ import time
 
 from .github import PR_URL, gh_json
 from .revisions import FULL_REVISION as SHA
-from .upstream_ci import FAILED
+from .upstream_ci import ci_failures
 
 
 SECOND = 10**9
@@ -85,7 +85,7 @@ def followups(record):
             or record["action"] == "lookup_failed" or review.get("action") == "lookup_failed"):
         return
     if record["action"] == "investigate_failure":
-        signals = [item for item in record["signals"] if item["state"] in FAILED]
+        signals = ci_failures(record["signals"])
         if signals:
             names = sorted({item["name"] for item in signals})
             yield "investigate_failure", names, signals

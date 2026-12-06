@@ -13,7 +13,7 @@ from . import upstream_realm_jobs
 from .github import PR_URL, gh_json
 from .revisions import FULL_REVISION
 from .upstream_actions import digest
-from .upstream_ci import FAILED, inspect_pr
+from .upstream_ci import ci_failures, inspect_pr
 from .upstream_holds import STANDING_PR_HOLD, hold_keys
 from .upstream_next import pr_evidence, pr_signal, read, write
 from .upstream_outreach import send
@@ -324,7 +324,7 @@ def execute(state, action, policy):
     if kind == "outreach":
         return {"outcome": "posted", "evidence": send(state, action["batch"])}
     if kind == "analyze_ci":
-        failures = [check for check in live["signals"] if check["state"] in FAILED]
+        failures = ci_failures(live["signals"])
         if not failures:
             raise ValueError("No failed checks remain on the current head")
         if all(re.search(r"\bcla\b|claassistant|contributor license", check["name"], re.IGNORECASE)

@@ -26,6 +26,7 @@ The report leaves GitHub's CI and review dispositions intact. Each matching reco
 | --- | --- |
 | `investigate_failure` | Read the failed job's logs and reproduce the failure on the current head and a comparable upstream baseline. Inspect required-check and branch policy separately. If the candidate caused it, fix it in the existing PR, rerun the regression and relevant suite, run the [local pre-submission gate](upstream-replay.md#prepare-a-pr) for the repair, push it, and poll the new head. |
 | `await_approval` | Identify the approver and the affected workflows. Review any other runnable signals and produce independent evidence as appropriate. Record the approval link once and recheck asynchronously. |
+| `await_author_signoff` | Read the DCO check and record the commit that needs the author's attention. Keep separate workflow approvals visible in the check list. The commit author supplies any update to their sign-off. |
 | `wait_for_ci` | Recheck on the next pass. |
 | `inspect_missing_evidence` or `lookup_failed` | Check workflow triggers, GitHub access, runner state, and required check names. Retry a transient lookup on the next pass. |
 | `checks_passed` | Observed checks passed or were skipped/neutral. Continue review, including any draft or maintainer gates. |
