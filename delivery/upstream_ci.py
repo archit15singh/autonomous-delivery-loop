@@ -38,11 +38,26 @@ def collect_runs(pages, pr, number):
     ]
 
 
+def rollup_signal(item):
+    check = signal(item.get("name") or item["context"],
+                   item.get("conclusion") or item.get("state") or item.get("status"),
+                   item.get("detailsUrl") or item.get("targetUrl"))
+    if check["name"].casefold() == "dco" and check["state"] in APPROVAL | {"failure"}:
+        check["requires_author_signoff"] = True
+    return check
+
+
+def ci_failures(signals):
+    return [item for item in signals if item["state"] in FAILED and not item.get("requires_author_signoff")]
+
+
 def next_action(signals):
     states = {item["state"] for item in signals}
     # A failure can be investigated while separate workflows await approval.
-    if states & FAILED:
+    if ci_failures(signals):
         return "investigate_failure"
+    if any(item.get("requires_author_signoff") for item in signals):
+        return "await_author_signoff"
     if states & APPROVAL:
         return "await_approval"
     if states & PENDING:
@@ -189,12 +204,7 @@ def inspect_pr(url, repo, number, *, review=False):
         return {**record, "action": "closed", "signals": []}
     if not FULL_REVISION.fullmatch(record["head"]):
         raise ValueError("GitHub did not return a full PR head")
-    rollup = [
-        signal(item.get("name") or item["context"],
-               item.get("conclusion") or item.get("state") or item.get("status"),
-               item.get("detailsUrl") or item.get("targetUrl"))
-        for item in pr["statusCheckRollup"]
-    ]
+    rollup = [rollup_signal(item) for item in pr["statusCheckRollup"]]
     # Actions awaiting first-contributor approval may never appear in the check rollup.
     pages = gh_json("api", "--paginate", "--slurp",
                     f"repos/{repo}/actions/runs?head_sha={record['head']}&event=pull_request&per_page=100")

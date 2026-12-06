@@ -53,6 +53,7 @@ let data = { prs: [], runs: [], traces: [] },
   requestNo = 0;
 const actions = {
   await_approval: "Workflow approval",
+  await_author_signoff: "Author sign-off",
   checks_passed: "Checks passed",
   investigate_failure: "Failing checks",
   inspect_missing_evidence: "Missing evidence",
@@ -66,7 +67,7 @@ const badge = (s) =>
     ? "good"
     : /fail|error|conflict/i.test(s)
       ? "bad"
-      : /wait|pending|approval/i.test(s)
+      : /wait|pending|approval|signoff/i.test(s)
         ? "wait"
         : "") +
   '">' +

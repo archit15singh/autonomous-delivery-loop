@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from delivery.upstream_ci import attach_local_replay, inspect_prs, next_action, review_action, signal
+from delivery.upstream_ci import attach_local_replay, ci_failures, inspect_prs, next_action, review_action, rollup_signal, signal
 
 
 URL = "https://github.com/owner/project/pull/123"
@@ -101,6 +101,18 @@ class UpstreamCITests(unittest.TestCase):
         for states, expected in cases:
             with self.subTest(states=states):
                 self.assertEqual(next_action([signal("check", state, None) for state in states]), expected)
+
+    def test_dco_signoff_is_separate_from_workflow_approval_and_failures(self):
+        approval = signal("CI", "action_required", None)
+        dco = rollup_signal({"name": "DCO", "conclusion": "ACTION_REQUIRED"})
+        failed_dco = rollup_signal({"name": "DCO", "conclusion": "FAILURE"})
+        failed_test = signal("CI", "failure", None)
+        self.assertEqual(next_action([dco, approval]), "await_author_signoff")
+        self.assertEqual(next_action([failed_dco]), "await_author_signoff")
+        self.assertEqual(next_action([failed_dco, failed_test]), "investigate_failure")
+        self.assertEqual(ci_failures([failed_dco, failed_test]), [failed_test])
+        self.assertEqual(next_action([signal("DCO", "success", None), approval]), "await_approval")
+        self.assertEqual(next_action([signal("DCO", "action_required", None)]), "await_approval")
 
     def test_local_replay_keeps_head_and_baseline_evidence_separate_from_ci(self):
         baseline = "b" * 40
