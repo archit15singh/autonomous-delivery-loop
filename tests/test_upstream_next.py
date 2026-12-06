@@ -25,7 +25,32 @@ class NextStepTests(unittest.TestCase):
                                           "issue": None}), "third")
             saved = read(state / "proposals.json", {})[args.id]
             self.assertEqual((saved["state"], saved["issue"]), ("candidate", issue))
-        coverage.assert_called_once_with(issue)
+        coverage.assert_called_once_with(issue, reviewed_non_fixes=[])
+
+    @patch("delivery.upstream_next.issue_coverage")
+    def test_issue_proposal_rechecks_its_reviewed_reference_on_transition(self, coverage):
+        issue = "https://github.com/example/repo/issues/42"
+        rollback = "https://github.com/example/repo/pull/43"
+        coverage.side_effect = [
+            {"route": "eligible", "reason": "no_recorded_fix"},
+            {"route": "skip", "reason": "existing_open_pr"},
+        ]
+        args = dict(id="proposal:example:42", status="candidate", repository="example/repo",
+                    issue=issue, evidence="Issue report", pr=None)
+        with TemporaryDirectory() as root:
+            state = Path(root)
+            record(state, Namespace(**args), "first")
+            args.update(status="qualified", issue=None, repository=None, reviewed_reference=[rollback],
+                        evidence="The merged PR reverted the broken upgrade. Main still uses the old version.")
+            record(state, Namespace(**args), "second")
+            args.update(status="implementation", reviewed_reference=[])
+            with self.assertRaisesRegex(ValueError, "existing_open_pr"):
+                record(state, Namespace(**args), "third")
+            saved = read(state / "proposals.json", {})[args["id"]]
+        self.assertEqual(saved["reviewed_non_fixes"], [rollback])
+        self.assertEqual(saved["state"], "qualified")
+        self.assertEqual(coverage.call_count, 2)
+        coverage.assert_called_with(issue, reviewed_non_fixes=[rollback])
 
     def test_deferred_proposal_yields_until_its_next_transition(self):
         board = {"pull_requests": [], "focus": {"repositories": [{"repository": "example/repo"}]}}

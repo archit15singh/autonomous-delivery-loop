@@ -31,7 +31,7 @@ query($owner:String!, $repo:String!, $number:Int!, $after:String) {
 """
 
 
-def issue_coverage(url):
+def issue_coverage(url, *, reviewed_non_fixes=()):
     """Read an issue's current state and recorded fix or overlap evidence."""
     match = ISSUE_URL.fullmatch(url)
     if not match:
@@ -73,13 +73,19 @@ def issue_coverage(url):
     for route, reason, prs in (
         ("skip", "existing_open_pr", [pr for pr, state in (refs | linked).items() if state == "OPEN"]),
         ("skip", "already_solved", [pr for pr, state in linked.items() if state == "MERGED"]),
-        ("wait", "merged_reference_needs_review",
-         [pr for pr, state in refs.items() if state == "MERGED" and pr not in linked]),
     ):
         if prs:
             return {"route": route, "reason": reason, "related_prs": sorted(prs)}
     if not complete:
         return {"route": "wait", "reason": "issue_coverage_incomplete"}
+    merged_refs = {pr for pr, state in refs.items() if state == "MERGED" and pr not in linked}
+    reviewed = set(reviewed_non_fixes)
+    if reviewed - merged_refs:
+        return {"route": "wait", "reason": "reviewed_reference_not_found",
+                "related_prs": sorted(reviewed - merged_refs)}
+    if merged_refs - reviewed:
+        return {"route": "wait", "reason": "merged_reference_needs_review",
+                "related_prs": sorted(merged_refs - reviewed)}
     return {"route": "eligible", "reason": "no_recorded_fix"}
 
 
