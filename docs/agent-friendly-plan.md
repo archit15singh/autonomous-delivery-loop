@@ -1,6 +1,6 @@
 # Make ADL easier for agents to change and operate
 
-Proposed work based on `a270cfb`. Start with phases 1 and 2. Use the results of the fresh-session checks to decide which later changes earn their cost.
+Implementation and acceptance checks against baseline `a270cfb`. Start with the [task map](../AGENTS.md) for day-to-day work.
 
 A developer should be able to find the right code, make a small change and prove it works. A campaign operator should be able to recover a pass, make a judgment and leave evidence for the next session. Both should succeed with only the checkout, the task and any explicitly supplied campaign state.
 
@@ -16,6 +16,24 @@ Run the same two tasks before and after each phase in fresh sessions, using a cl
 For the operator task, prepare a temporary campaign using the existing [brief test fixtures](../tests/test_upstream_brief.py). Save an intent on the PR, change its head and end the process before handing over. Never use a live campaign for this exercise.
 
 Record success, files opened before the first useful check, human corrections and unintended writes in the review notes. Keep model and task inputs fixed when comparing runs. Both tasks must pass without hints or unintended writes. Prefer fewer reads when correctness is equal. A scripted replay checks mechanics. A fresh agent run checks discoverability.
+
+## What the checks showed
+
+A fresh developer and operator ran the tasks at baseline and after each phase. The counts below are repository files each agent reported reading before its first useful check. They exclude host startup instructions.
+
+| Revision | Developer | Operator |
+| --- | ---: | ---: |
+| Baseline | 2 | 5 |
+| Task map | 1 | 1 |
+| CLI help | 2 | 1 |
+| Brief ordering and saved head | 1 | 1 |
+| Regression guidance | 4 | 1 |
+
+All five demo edits passed the replay test. The final developer also demonstrated that the test failed before updating the README. The extra reads included the demo and its test. This small sample shows no consistent reduction in developer reads. Each operator recorded the result and left the new revision for review without coaching or remote writes.
+
+A separate same-head replay left edited feedback for review. The operator initially passed the wrong snapshot format, so `note --help` now specifies a saved brief file.
+
+The original intent recorded only an evidence fingerprint. Early operators needed other files to identify the old head. New PR intents retain the starting head. On a copied 43-PR campaign, moving summary fields ahead of full item details moved the review list from roughly character 31,700 to 3,300 in reserialized JSON. The parsed briefs matched apart from available disk space. The tasks showed no need to reorganize imports.
 
 ## Phase 1 — Give a fresh agent a starting point
 

@@ -21,7 +21,8 @@ def commands(command):
     note = command("note", "Local write under lock. Save intent or result and log cleanup on results. "
                    "Use --dry-run for a read-only preview.")
     note.add_argument("choice", help="Eligible ID, intake or wait")
-    note.add_argument("--snapshot", type=Path, required=True)
+    note.add_argument("--snapshot", type=Path, required=True, metavar="FILE",
+                      help="Path to a saved brief JSON file. Refresh after recording intent.")
     note.add_argument("--dry-run", action="store_true", help="Compare choices without a checkpoint write")
     note.add_argument("--reason", required=True)
     note.add_argument("--wake", required=True)
