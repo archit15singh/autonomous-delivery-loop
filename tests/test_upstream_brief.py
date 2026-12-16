@@ -62,6 +62,45 @@ class BriefTests(unittest.TestCase):
         return self.cli("note", choice, "--snapshot", self.state / "seen", "--reason", "Evidence",
                         "--wake", "New feedback", *args, fails=fails)
 
+    def test_experiment_survives_unrelated_pass_and_requires_evidence(self):
+        first = self.snapshot()
+        result = ("--result", "Base failed too", "--cleanup", "No scratch")
+        trial = ("--try-next", "Check base before rebuilding")
+        self.note(PR, *trial, fails=True)
+        self.note(PR, *result, "--try-next", " ", fails=True)
+        self.note(PR, *result, "--verdict", "helped", fails=True)
+        self.note(PR, *result, *trial)
+        pending = self.snapshot()
+        self.assertEqual(pending["experiment"]["change"], trial[1])
+        self.assertEqual(pending["options"], first["options"])
+        self.note("wait", *result, *trial, fails=True)
+        self.note("wait", *result)
+        self.assertEqual(self.snapshot()["experiment"], pending["experiment"])
+        self.note(IDEA)
+        self.snapshot()
+        review = ("--result", "Avoided a redundant rebuild", "--cleanup", "No scratch", "--verdict", "helped")
+        self.note(IDEA, *review, "--dry-run")
+        self.assertEqual(self.cli("brief")["lessons"], [])
+        self.note(IDEA, *review)
+        self.note(IDEA, *review, fails=True)
+        done = self.snapshot()
+        self.assertIsNone(done["experiment"])
+        self.assertEqual(done["lessons"], [dict(change=trial[1], choice=IDEA, evidence=review[1])])
+        self.assertEqual(done["changed"], [])
+
+    def test_drop_replace_and_bound_lessons(self):
+        result = ("--result", "Observed outcome", "--cleanup", "No scratch")
+        self.snapshot()
+        self.note(PR, *result, "--try-next", "First attempt")
+        self.snapshot()
+        self.note(PR, *result, "--verdict", "drop", "--try-next", "A")
+        self.assertEqual(self.snapshot()["lessons"], [])
+        for change in "BCDE":
+            self.note(PR, *result, "--verdict", "helped", "--try-next", change)
+            brief = self.snapshot()
+        self.assertEqual([x["change"] for x in brief["lessons"]], ["D", "C", "B"])
+        self.assertEqual(brief["experiment"]["change"], "E")
+
     def test_cleanup_required_before_wait_or_completion(self):
         log = self.state / "cleanup-receipts.log"
         self.snapshot()

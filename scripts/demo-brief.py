@@ -51,6 +51,20 @@ def demo(state):
     changed = run("brief")
     print("Changed since checkpoint", ", ".join(changed["changed"]))
 
+    def finish(brief, result, *learning):
+        snapshot.write_text(json.dumps(brief))
+        run("note", proposal, "--snapshot", snapshot, "--reason", "Check greeting edge cases.",
+            "--wake", "Next input case", "--cleanup", "No build artifacts in this simulation",
+            "--result", result, *learning)
+        return run("brief")
+
+    trial = finish(changed, "An empty string bypassed the default greeting.",
+                   "--try-next", "Test whitespace alongside empty strings.")
+    print("Try next", trial["experiment"]["change"])
+    reviewed = finish(trial, "The whitespace case exposed a second blank greeting.",
+                      "--verdict", "helped")
+    print("Kept because", reviewed["lessons"][0]["evidence"])
+
 
 if __name__ == "__main__":
     with TemporaryDirectory() as directory:

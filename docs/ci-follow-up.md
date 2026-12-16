@@ -240,6 +240,23 @@ Wake conditions guide the next session pass. They do not schedule an agent.
 Remove the two temporary snapshots after review. Return to the existing
 selector below to leave the pilot after reconciling pending work.
 
+#### Learn from a result
+
+Read `experiment` and `lessons` before choosing work. Use judgment about
+where each applies. They never change eligibility, permissions or holds.
+
+1. When an outcome suggests a better approach, add one concrete change to
+   the result note, for example `--try-next "For macOS path failures, run the failing test on the untouched base before a full rebuild."`
+2. On the next relevant pass, try it. Describe the observed difference in
+   `--result` and add `--verdict helped` to keep it or `--verdict drop` to
+   retire it. An unrelated or inconclusive pass can omit both flags.
+3. To refine the idea, combine `--verdict drop` with a new `--try-next` on
+   the same result. A pending experiment survives restarts and waits.
+
+The campaign checkpoint keeps one open experiment and the three most recent
+distinct changes the agent found useful. Keep the change within 240 characters
+and put evidence first in the result. The brief carries its first 240 characters.
+
 #### Clean up before each result or wait
 
 Read `free_bytes` in the brief. Save exact revisions and verification evidence,

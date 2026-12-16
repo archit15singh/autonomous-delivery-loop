@@ -26,6 +26,8 @@ def commands(sub):
     note.add_argument("--wake", required=True)
     note.add_argument("--result", help="Observed result or evidence reference. Omit to record intent.")
     note.add_argument("--cleanup", help="With --result, report scratch removed and space recovered or why none was eligible")
+    note.add_argument("--try-next", help="One change to test on the next relevant pass")
+    note.add_argument("--verdict", choices=("helped", "drop"), help="Assess the open experiment using --result")
     note.add_argument("--handled", action="append", default=[], help="Reviewed item ID, repeatable")
 
 
@@ -182,6 +184,9 @@ def build(data, now, since=None):
         "last": last, "unfinished": unfinished, "intake": today if intake_due else None,
         "legacy_choice": legacy and legacy["id"], "options": options, "open_pr_owners": dict(waits),
         "items": items, "versions": versions, "baseline": not prior,
+        "experiment": checkpoint.get("experiment"), "lessons": checkpoint.get("lessons", []),
+        "reflect": "Test the experiment when relevant. Report --verdict with evidence in --result. "
+                   "If an outcome suggests a better approach, propose one --try-next. Lessons are advisory.",
         "free_bytes": data["free_bytes"],
         "before_result": "Preserve evidence, check active jobs, clean completed campaign scratch and report --cleanup.",
         "changed": changed,
@@ -207,6 +212,10 @@ def run(args):
         raise ValueError("Provide --cleanup with the space reclaimed or why no scratch was eligible")
     if args.cleanup is not None and not args.result:
         raise ValueError("Use --cleanup only with --result")
+    if (args.try_next is not None or args.verdict) and not args.result:
+        raise ValueError("Learning requires an observed --result")
+    if args.try_next is not None and not 1 <= len(args.try_next.strip()) <= 240:
+        raise ValueError("Provide a change of 1 to 240 characters")
     if args.dry_run:
         return {"dry_run": True, **prepare_note(args, snapshot)["last"]}
     with (args.state / ".next-steps.lock").open("a") as lock:
@@ -258,6 +267,21 @@ def prepare_note(args, snapshot):
     if args.result:
         record["cleanup"] = dict(report=args.cleanup.strip(), snapshot_free_bytes=snapshot.get("free_bytes"),
                                  free_bytes=current["free_bytes"])
+    if args.verdict:
+        trial = previous.pop("experiment", None)
+        if not trial or trial != snapshot.get("experiment"):
+            raise ValueError("Review the current experiment in a fresh brief first")
+        record["verdict"] = args.verdict
+        record["tested"] = trial["change"]
+        if args.verdict == "helped":
+            lesson = dict(change=trial["change"], choice=args.choice, evidence=args.result[:240])
+            others = [x for x in previous.get("lessons", []) if x["change"] != trial["change"]]
+            previous["lessons"] = [lesson, *others[:2]]
+    if args.try_next:
+        if previous.get("experiment"):
+            raise ValueError("Assess the open experiment with --verdict before replacing it")
+        record["try_next"] = args.try_next.strip()
+        previous["experiment"] = dict(change=record["try_next"], choice=args.choice, evidence=args.result[:240])
     if args.choice == "intake":
         record["day"] = record.get("intent", {}).get("day", snapshot["intake"])
         if args.result:

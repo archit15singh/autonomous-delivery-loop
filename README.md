@@ -23,9 +23,11 @@ Queue suggests Update documentation
 Recovered choice proposal:greeting
 Reason Investigate the user-visible greeting bug first.
 Changed since checkpoint https://github.com/example/greetings/pull/42
+Try next Test whitespace alongside empty strings.
+Kept because The whitespace case exposed a second blank greeting.
 ```
 
-The demo scripts the agent's choice so you can run it without a model, network access, or credentials. It starts a fresh process to recover that choice, simulates a new commit on PR #42, and shows what changed. It removes the temporary campaign when it exits.
+The demo scripts the agent's choice so you can run it without a model, network access, or credentials. It starts a fresh process to recover that choice, simulates a new commit on PR #42, and shows how a follow-up test turns a suggestion into a lesson. It removes the temporary campaign when it exits.
 
 ## How the loop works
 
@@ -35,6 +37,7 @@ The demo scripts the agent's choice so you can run it without a model, network a
 | Decide | Choose an investigation, look for a new issue, or wait. | Show eligible options, holds and the existing selector's recommendation. |
 | Investigate | Reproduce the problem and test a change. | Save the intent before work starts and keep it visible across restarts. |
 | Clean up | Save proof, check active jobs, then remove completed campaign scratch. | Show free disk space and require a cleanup report for every result, including waits. |
+| Learn | Try one improvement on a relevant pass and report whether it helped. | Carry the experiment and up to three useful lessons into future briefs. |
 | Resume | Record the result and decide what would justify another look. | Track the evidence you reviewed and surface newer revisions. |
 
 The **agent-led loop is an opt-in local pilot**. The existing observer and policy runner keep their current behavior. A recorded decision grants no authority to publish, merge, or deploy.
