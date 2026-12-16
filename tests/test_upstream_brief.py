@@ -218,6 +218,22 @@ class BriefTests(unittest.TestCase):
         self.assertEqual(recovered["changed"], [PR])
         self.assertIn(PR, recovered["review"])
 
+    def test_older_intent_leaves_new_feedback_on_same_head_for_review(self):
+        self.snapshot()
+        self.note(PR)
+        checkpoint = json.loads((self.state / PASS).read_text())
+        del checkpoint["last"]["head"]  # Saved before intents included a PR head.
+        write(self.state / PASS, checkpoint)
+        self.path["feedback"] = [{"url": PR + "#2", "body": "Please add a test"}]
+        self.save()
+        pending = self.snapshot()
+        self.assertNotIn("head", pending["last"])
+        self.assertEqual(pending["items"][PR]["head"], "a")
+        result = ("--result", "Checked original feedback", "--cleanup", "No builds")
+        self.assertIn("Evidence changed", self.note(PR, *result, "--handled", PR, fails=True))
+        self.note(PR, *result)
+        self.assertIn(PR, self.cli("brief")["review"])
+
     def test_invalidation_and_holds(self):
         self.snapshot()
         self.row["head"] = "new"

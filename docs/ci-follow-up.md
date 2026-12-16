@@ -242,8 +242,8 @@ unverified. A recorded head identifies only the starting revision.
 If the checkpoint is stale, read a new brief and reconcile any result already
 recorded before retrying. Compare `last.version` to `versions[item]` in the
 fresh brief. If they differ, report only what you verified, omit `--handled`
-and confirm the new revision remains in `review`. A changed head alone says
-nothing about whether the new tests passed.
+and confirm the new revision remains in `review`. A new review can change the version
+even on the same head. Read that feedback separately.
 
 A wait takes a single note with `--result`, `--cleanup` and the wake condition. Repeat
 `--handled` only for reviewed items. The first note establishes a comparison
