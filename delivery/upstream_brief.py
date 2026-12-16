@@ -1,0 +1,249 @@
+"""Read-only campaign context and one local Codex pass checkpoint. No dispatch."""
+
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+import fcntl
+from hashlib import sha256
+import json
+from pathlib import Path
+
+from .upstream_holds import STANDING_PR_HOLD, hold_keys
+from .upstream_next import project, read, select_next, write
+from .upstream_receipts import RECEIPT_FILE
+
+PASS = "agent-pass.json"
+
+
+def commands(sub):
+    brief = sub.add_parser("brief", help="Summarize local campaign evidence without writing")
+    brief.add_argument("--since", type=Path, help="Previous brief JSON instead of acknowledged versions")
+    note = sub.add_parser("note", help="Record a local choice or outcome without executing it")
+    note.add_argument("choice", help="Eligible ID, intake or wait")
+    note.add_argument("--snapshot", type=Path, required=True)
+    note.add_argument("--dry-run", action="store_true", help="Compare choices without a checkpoint write")
+    note.add_argument("--reason", required=True)
+    note.add_argument("--wake", required=True)
+    note.add_argument("--result", help="Observed result or evidence reference. Omit to record intent.")
+    note.add_argument("--handled", action="append", default=[], help="Reviewed item ID, repeatable")
+
+
+def version(value):
+    return sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:20]
+
+
+def load(state):
+    names = ["focus", "queue", "queue-scan-health", "next-steps", "proposals",
+             "next-step-deferrals", "engagement-holds", "merge-paths", "upstream-events"]
+    data = {name: read(state / (name + ".json"), None) for name in names}
+    auth = state / "authorization.md"
+    data["authorization"] = auth.read_text().strip() if auth.exists() else None
+    data["receipts"] = read(state / RECEIPT_FILE, {})
+    data["pass"] = read(state / PASS, {})
+    return data
+
+
+def scan_warnings(data, now, start, cutoff, scope):
+    health = data["queue-scan-health"] or {}
+    board, focus = data["queue"], data["focus"]
+    observed = board["observed_at"]
+    scanned = datetime.fromisoformat(observed)
+    warnings = []
+    if (health.get("phase") != "complete" or health.get("exit") != 0 or health.get("board") != "fresh"
+            or not health.get("at") or datetime.fromisoformat(health["at"]) < scanned
+            or not timedelta() <= now - scanned <= timedelta(hours=1)):
+        warnings.append("Stale or incomplete queue-scan-health.json")
+    if not start <= now < cutoff:
+        warnings.append("Outside campaign window")
+    for key in ("engagement-holds", "next-step-deferrals", "proposals", "next-steps"):
+        if data[key] is None:
+            warnings.append("Missing " + key + ".json")
+    if not data["authorization"]:
+        warnings.append("Missing authorization.md")
+    queued = board.get("focus", focus)
+    if (any(queued.get(k) != focus.get(k) for k in ("started_at", "review_at", "author"))
+            or [r["repository"] for r in queued["repositories"]] != scope):
+        warnings.append("Queue and focus.json disagree")
+    return warnings
+
+
+def feedback_links(path):
+    links = []
+    for item in path.get("feedback", []):
+        link = dict(url=item["url"], by=item.get("participant"), kind=item.get("kind"), at=item.get("at"))
+        if link["by"] != "bot":
+            link["excerpt"] = (item.get("body") or item.get("state") or "")[:160]
+        links.append(link)
+    return links
+
+
+def describe(step, rows, paths, matched, verified):
+    key = step["id"]
+    summary = {"state": step["state"], "owner": step["owner"]}
+    if step["kind"] == "proposal":
+        summary.update(revision=step["history"][-1]["at"], issue=step.get("issue"))
+        facts = [step.get("pr"), step["history"][-1]]
+    else:
+        row, path = rows[key], paths.get(key, {})
+        summary.update(head=step["head"], signal=step["signal"])
+        facts = [step.get("base"), step["evidence"], row.get("ci_action"),
+                 step.get("merge_commit"), row.get("review", {}).get("decision")]
+        if row["state"] == "OPEN":
+            current = (matched and path.get("evidence_current") and path.get("head") == step["head"]
+                       and path.get("base_tip") == step.get("base"))
+            if current and verified:
+                summary["gates"] = path["gates"]
+            else:
+                summary["feedback_status"] = "unverified"
+            feedback = {f["url"]: version(f) for f in path.get("feedback", [])}
+            facts.extend([feedback, sorted(path.get("gates", [])) if current else None])
+            if feedback:
+                summary["feedback"] = feedback_links(path)
+    if step["owner"] == "blocked":
+        summary["blocked"] = step["next"][:150]
+        facts.append(step["next"])
+    digest = version([step["state"], step["owner"], step.get("signal"), step.get("tier"),
+                      step.get("head"), step.get("issue"), facts])
+    if step["runnable"]:
+        summary["context"] = (rows[key].get("title") if key in rows
+                              else step["history"][-1]["evidence"][:180])
+    return summary, digest
+
+
+def build(data, now, since=None):
+    focus, board = data["focus"], data["queue"]
+    if not focus or not board or not focus.get("repositories"):
+        raise ValueError("Need focus.json and queue.json")
+    start, cutoff = (datetime.fromisoformat(focus[k]) for k in ("started_at", "review_at"))
+    scope = [entry["repository"] for entry in focus["repositories"]]
+    campaign = version([focus.get("author"), focus["started_at"], sorted(scope)])
+    checkpoint = data["pass"]
+    if since is not None and (not isinstance(since, dict) or "versions" not in since):
+        raise ValueError("Expected a previous brief")
+    for snapshot in (checkpoint, since):
+        if snapshot and snapshot["campaign"] != campaign:
+            raise ValueError("Different campaign snapshot")
+    prior = since if since is not None else checkpoint
+    known = prior.get("versions", {})
+    acknowledged = checkpoint.get("handled", {})
+    observed = board["observed_at"]
+    warnings = scan_warnings(data, now, start, cutoff, scope)
+    holds = hold_keys(data["engagement-holds"] or []) | {STANDING_PR_HOLD.casefold()}
+    report = project({**board, "focus": focus}, data["proposals"] or {}, data["next-steps"] or {},
+                     now.isoformat(), holds, data["next-step-deferrals"])
+    legacy = select_next(report)
+    events = data["upstream-events"] or {}
+    unfinished = [dict(id=r["decision"]["id"], action=r["decision"]["action"])
+                  for r in data["receipts"].values()
+                  if not r.get("result") or r["result"].get("outcome") in {"interrupted", "uncertain"}]
+    unfinished.extend({"event": k} for k, r in events.items() if r.get("interruption") and not r.get("result"))
+    today = "intake:" + now.astimezone(cutoff.tzinfo).date().isoformat()
+    last = checkpoint.get("last")
+    pending = last if last and not last.get("result") else None
+    # Optional feedback can fail independently of queue-based local investigation.
+    available = not warnings and not pending and not unfinished
+    merge = data["merge-paths"] or {}
+    matched = merge.get("queue_observed_at") == observed
+    if not matched or merge.get("discovery_error") or merge.get("errors"):
+        warnings.append("Missing, partial or stale merge-paths.json. Verify feedback separately.")
+    paths = {p["url"]: p for p in merge.get("pull_requests", [])}
+    rows = {p["url"]: p for p in board["pull_requests"]}
+    items, versions, options = {}, {}, []
+    for key in sorted(paths.keys() - rows.keys()):
+        if paths[key]["repository"].casefold() in {repo.casefold() for repo in scope}:
+            items[key] = {"state": "untracked", "owner": "monitor", "head": paths[key]["head"]}
+            items[key]["feedback"] = feedback_links(paths[key])
+            versions[key] = version([items[key], paths[key].get("feedback", [])])
+    waits = Counter()
+    for step in sorted(report["items"], key=lambda s: s["id"]):
+        key = step["id"]
+        summary, versions[key] = describe(step, rows, paths, matched, not warnings)
+        repo = step["repository"].casefold()
+        if {key.casefold(), repo, repo.split("/")[0]} & holds:
+            summary["held"] = True
+            versions[key] = version([versions[key], "held"])
+        elif step["runnable"] and available:
+            options.append(key)
+        if step["kind"] == "pull_request" and rows[key]["state"] == "OPEN":
+            waits[step["owner"]] += 1
+        if step["state"] not in {"published", "dropped", "merged", "closed"} or (
+                prior and known.get(key) != versions[key]):
+            items[key] = summary
+    changed = sorted(k for k in versions if prior and known.get(k) != versions[k])
+    intake_due = not events.get(today, {}).get("result") and checkpoint.get("intake") != today
+    if available and intake_due:
+        options.append("intake")
+    return {
+        "objective": "Advance meaningful verified upstream merges. Local investigation only.",
+        "campaign": campaign, "scope": scope, "cutoff": focus["review_at"], "observed_at": observed,
+        "authorization": data["authorization"], "holds": sorted(holds), "warnings": warnings,
+        "last": last, "unfinished": unfinished, "intake": today if intake_due else None,
+        "legacy_choice": legacy and legacy["id"], "options": options, "open_pr_owners": dict(waits),
+        "items": items, "versions": versions, "baseline": not prior,
+        "changed": changed,
+        "review": sorted(k for k in items if (k in options or k in changed or "feedback" in items[k])
+                         and acknowledged.get(k) != versions[k]),
+        "absent": sorted(known.keys() - versions.keys()), "checkpoint": version(checkpoint),
+    }
+
+
+def run(args):
+    if args.command == "brief":
+        since = json.loads(args.since.read_text()) if args.since else None
+        return build(load(args.state), datetime.now(timezone.utc), since)
+
+    snapshot = json.loads(args.snapshot.read_text())
+    if not isinstance(snapshot, dict) or not {"items", "versions", "checkpoint"} <= snapshot.keys():
+        raise ValueError("Expected a saved brief")
+    if not args.reason.strip() or not args.wake.strip() or (args.result is not None and not args.result.strip()):
+        raise ValueError("Provide nonempty reason, wake condition and outcome")
+    if not args.result and (args.handled or (args.choice == "wait" and not args.dry_run)):
+        raise ValueError("Record a result before waiting or acknowledging work")
+    if args.dry_run:
+        return {"dry_run": True, **prepare_note(args, snapshot)["last"]}
+    with (args.state / ".next-steps.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        checkpoint = prepare_note(args, snapshot)
+        write(args.state / PASS, checkpoint)
+        return checkpoint["last"]
+
+
+def prepare_note(args, snapshot):
+    now = datetime.now(timezone.utc)
+    data = load(args.state)
+    current = build(data, now)
+    if any(snapshot[k] != current[k] for k in ("checkpoint", "campaign")):
+        raise ValueError("Stale checkpoint or different campaign")
+    previous = data["pass"]
+    last = previous.get("last")
+    if last and not last.get("result"):
+        if args.choice != last["choice"] or not args.result:
+            raise ValueError("Resolve pending intent first")
+        if args.choice in args.handled and last["version"] != snapshot["versions"].get(args.choice):
+            raise ValueError("Evidence changed during investigation. Record the result without --handled.")
+    elif args.choice != "wait":
+        if (any(snapshot[k] != current[k] for k in ("authorization", "cutoff", "holds"))
+                or args.choice not in current["options"] or args.choice not in snapshot["options"]
+                or snapshot["versions"].get(args.choice) != current["versions"].get(args.choice)
+                or (args.choice == "intake" and snapshot["intake"] != current["intake"])):
+            raise ValueError("Choice unavailable or stale")
+    # Establish a baseline once. Never advance an unseen change on a later wait.
+    versions = previous.get("versions", dict(snapshot["versions"]))
+    handled = previous.get("handled", {})
+    if not previous:
+        for key in snapshot["changed"]:
+            versions.pop(key, None)
+    for key in args.handled:
+        if key not in snapshot["items"]:
+            raise ValueError("Unknown item in snapshot")
+        handled[key] = versions[key] = snapshot["versions"][key]
+    record = {"choice": args.choice, "at": now.isoformat(), "reason": args.reason, "wake": args.wake,
+              "result": args.result, "legacy_choice": snapshot["legacy_choice"],
+              "observed_at": snapshot["observed_at"], "version": snapshot["versions"].get(args.choice)}
+    if last and not last.get("result"):
+        record["intent"] = last
+    if args.choice == "intake":
+        record["day"] = record.get("intent", {}).get("day", snapshot["intake"])
+        if args.result:
+            previous["intake"] = record["day"]
+    previous.update(campaign=current["campaign"], versions=versions, handled=handled, last=record)
+    return previous

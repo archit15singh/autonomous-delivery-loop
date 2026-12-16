@@ -204,6 +204,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("state", type=Path)
     commands = parser.add_subparsers(dest="command", required=True)
+    from . import upstream_brief
+    upstream_brief.commands(commands)
     commands.add_parser("refresh")
     commands.add_parser("published")
     coverage = commands.add_parser("check-issue", help="Look up existing solutions and related PRs")
@@ -228,6 +230,9 @@ def main():
     state = args.state
     now = datetime.now(timezone.utc).isoformat()
     try:
+        if args.command in {"brief", "note"}:
+            print(json.dumps(upstream_brief.run(args), separators=(",", ":")))
+            return
         if args.command == "check-issue":
             proposals = read(state / "proposals.json", {})
             reviewed = next((item.get("reviewed_non_fixes", []) for item in proposals.values()

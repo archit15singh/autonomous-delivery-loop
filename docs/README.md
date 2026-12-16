@@ -22,6 +22,7 @@
 
 ## Architecture and research
 
+- [Upstream agent implementation plan](upstream-agent-plan.md)
 - [Runtime operations design](runtime-operations-design.md)
 - [Reviewer improvement](reviewer-improvement.md)
 - [Autonomous delivery ecosystem](ecosystem.md)

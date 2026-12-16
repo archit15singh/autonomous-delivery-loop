@@ -1,0 +1,186 @@
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from delivery.upstream_brief import build, load, PASS
+from delivery.upstream_next import write
+
+PR = "https://github.com/team/repo/pull/3"
+IDEA = "proposal:bug"
+
+
+class BriefTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.state = Path(tmp.name)
+        self.now = datetime.now(timezone.utc)
+        stamp = self.now.isoformat()
+        self.focus = dict(started_at=(self.now - timedelta(days=1)).isoformat(),
+                          review_at=(self.now + timedelta(days=1)).isoformat(),
+                          repositories=[{"repository": "team/repo"}])
+        self.row = dict(url=PR, repository="team/repo", tier="active", state="OPEN",
+                        head="a", base="b", ci_action="investigate_failure", checks=[])
+        self.path = dict(url=PR, repository="team/repo", head="a", base_tip="b", evidence_current=True,
+                         gates=["ci_failed"], feedback=[])
+        self.data = {
+            "focus": self.focus, "queue": dict(observed_at=stamp, pull_requests=[self.row]),
+            "queue-scan-health": dict(at=stamp, board="fresh", phase="complete", exit=0),
+            "next-steps": {}, "engagement-holds": [], "next-step-deferrals": {},
+            "proposals": {IDEA: dict(id=IDEA, repository="team/repo", state="candidate",
+                                     history=[dict(at=stamp, evidence="Reproduce reported failure")])},
+            "merge-paths": dict(queue_observed_at=stamp, pull_requests=[self.path]),
+            "upstream-events": {},
+        }
+        (self.state / "authorization.md").write_text("Local only")
+        self.save()
+
+    def save(self):
+        for key, value in self.data.items():
+            write(self.state / (key + ".json"), value)
+
+    def cli(self, *args, fails=False):
+        result = subprocess.run([sys.executable, "-B", "-m", "delivery.upstream_next", self.state, *args],
+                                capture_output=True, text=True)
+        if fails:
+            self.assertEqual(result.returncode, 2, result.stderr)
+            return result.stderr
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def snapshot(self, *args):
+        brief = self.cli("brief", *args)
+        write(self.state / "seen", brief)
+        return brief
+
+    def note(self, choice, *args, fails=False):
+        return self.cli("note", choice, "--snapshot", self.state / "seen", "--reason", "Evidence",
+                        "--wake", "New feedback", *args, fails=fails)
+
+    def test_read_only_and_multiple_scans(self):
+        before = {p: p.read_bytes() for p in self.state.iterdir()}
+        first = self.cli("brief")
+        self.assertEqual(before, {p: p.read_bytes() for p in self.state.iterdir()})
+        self.assertTrue(first["baseline"])
+        write(self.state / "first", first)
+        self.row["tier"] = "abandoned"
+        self.path["feedback"] = [{"url": PR + "#1", "body": "Please add a test"}]
+        self.save()
+        second = self.snapshot("--since", self.state / "first")
+        self.assertNotIn(PR, second["options"])
+        self.assertEqual(second["changed"], [PR])
+        self.note("wait", "--result", "Awaiting review")
+        self.data["merge-paths"]["feedback_delta"] = []
+        self.save()
+        self.assertEqual(self.snapshot()["changed"], [PR])
+        self.path["feedback"][0]["body"] = "Edited"
+        self.save()
+        self.note("wait", "--result", "Read first version", "--handled", PR)
+        self.assertEqual(self.snapshot()["changed"], [PR])
+        self.note("wait", "--result", "Read edit", "--handled", PR)
+        self.assertEqual(self.cli("brief")["changed"], [])
+
+    def test_comparison_does_not_create_a_lock_or_dispatch(self):
+        self.snapshot()
+        before = {p: p.read_bytes() for p in self.state.iterdir()}
+        decision = self.note(IDEA, "--dry-run")
+        self.assertEqual((decision["legacy_choice"], decision["choice"]), (PR, IDEA))
+        self.assertEqual(before, {p: p.read_bytes() for p in self.state.iterdir()})
+        (self.state / "authorization.md").write_text("Paused")
+        self.note(IDEA, fails=True)
+        self.assertFalse((self.state / PASS).exists())
+
+    def test_session_choice_survives_restart_and_blocks_duplicate(self):
+        first = self.snapshot()
+        self.assertEqual(first["legacy_choice"], PR)
+        self.assertIn(IDEA, first["options"])
+        self.note(IDEA)
+        self.assertIn("Stale", self.note(IDEA, fails=True))
+        pending = self.snapshot()
+        self.assertEqual(pending["last"]["choice"], IDEA)
+        self.assertEqual(pending["options"], [])
+        self.assertEqual(pending["changed"], [])
+        self.assertIn("pending", self.note("wait", "--result", "No", fails=True))
+        self.note(IDEA, "--result", "tests passed", "--handled", IDEA)
+        resumed = self.snapshot()
+        self.assertEqual(resumed["last"]["intent"]["choice"], IDEA)
+        self.assertNotIn(IDEA, resumed["review"])
+        self.assertIn(PR, resumed["review"])
+        self.data["proposals"][IDEA]["state"] = "qualified"
+        self.save()
+        self.assertIn(IDEA, self.cli("brief")["changed"])
+
+    def test_intent_cannot_acknowledge_a_new_revision(self):
+        self.snapshot()
+        self.note(PR)
+        self.row["head"] = "b"
+        self.save()
+        self.snapshot()
+        self.note(PR, "--result", "Inspected a", "--handled", PR, fails=True)
+        self.note(PR, "--result", "Inspected a")
+        self.assertEqual(self.cli("brief")["changed"], [PR])
+
+    def test_invalidation_and_holds(self):
+        self.snapshot()
+        self.row["head"] = "new"
+        self.save()
+        self.note(PR, fails=True)
+        self.assertFalse((self.state / PASS).exists())
+        self.data["engagement-holds"] = [dict(organization="TEAM", state="do_not_engage")]
+        self.save()
+        self.assertEqual(self.snapshot()["options"], ["intake"])
+        self.note(IDEA, fails=True)
+        self.note("intake", "--result", "No qualified issue")
+        self.assertEqual(self.cli("brief")["options"], [])
+
+    def test_offline_timestamp_changes_and_checks(self):
+        with patch("subprocess.run", side_effect=AssertionError), patch("socket.socket", side_effect=AssertionError):
+            data = load(self.state)
+            first = build(data, self.now)
+            later = self.now + timedelta(minutes=30)
+            data["queue"]["observed_at"] = data["queue-scan-health"]["at"] = later.isoformat()
+            data["merge-paths"]["queue_observed_at"] = later.isoformat()
+            self.assertEqual(build(data, later, first)["changed"], [])
+            data["queue"]["pull_requests"][0]["checks"] = [{"name": "CI", "state": "failed"}]
+            self.assertEqual(build(data, later, first)["changed"], [PR])
+            data["queue"]["pull_requests"][0]["checks"] = []
+            data["queue"]["pull_requests"][0]["base"] = "other"
+            self.assertEqual(build(data, later, first)["changed"], [PR])
+
+    def test_stale_partial_missing_reports_and_cutoff(self):
+        data = load(self.state)
+        for report in (None, {"queue_observed_at": "older"}, dict(data["merge-paths"], errors=["failed"])):
+            data["merge-paths"] = report
+            brief = build(data, self.now)
+            self.assertTrue(brief["warnings"])
+            self.assertNotIn("gates", brief["items"][PR])
+        data = load(self.state)
+        data["queue-scan-health"]["at"] = self.focus["started_at"]
+        self.assertFalse(build(data, self.now)["options"])
+        for hours in (2, 25):
+            self.assertFalse(build(load(self.state), self.now + timedelta(hours=hours))["options"])
+
+    def test_prior_day_intake_cannot_acknowledge_today(self):
+        self.snapshot()
+        self.note("intake")
+        checkpoint = json.loads((self.state / PASS).read_text())
+        checkpoint["last"]["day"] = "intake:2000-01-01"
+        write(self.state / PASS, checkpoint)
+        self.snapshot()
+        self.note("intake", "--result", "Prior day complete")
+        self.assertIn("intake", self.cli("brief")["options"])
+
+    def test_deferral_interruption_and_partial_scan(self):
+        data = load(self.state)
+        data["next-step-deferrals"][PR] = dict(head="a", signal="investigate_failure", evidence="External")
+        self.assertNotIn(PR, build(data, self.now)["options"])
+        data["receipts"] = {"x": {"decision": {"id": PR, "action": "publish"}}}
+        data["upstream-events"] = {"event": {"interruption": {"reason": "timeout"}}}
+        brief = build(data, self.now)
+        self.assertEqual(len(brief["unfinished"]), 2)
+        self.assertFalse(brief["options"])

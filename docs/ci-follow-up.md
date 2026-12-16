@@ -181,6 +181,64 @@ directory when present. Only eligible PRs in that set occupy active slots.
 Repositories can remain in focus with zero tracked PRs. On the review date
 the queue marks the review due and keeps the current focus pending a decision.
 
+### Let Codex choose a local investigation
+
+Use this pilot in a single Codex session with a campaign state directory. Keep
+any event runner or policy executor separate. The commands below never dispatch
+jobs or contact GitHub. Leave the observer running. Set `state` to the directory
+containing `focus.json` and `queue.json`.
+
+```sh
+pass_dir=$(mktemp -d)
+python3 -m delivery.upstream_next "$state" brief > "$pass_dir/first.json"
+python3 -m json.tool "$pass_dir/first.json"
+```
+
+Ask Codex to choose the most useful next step toward a verified merge and
+explain why in one sentence. Read warnings, unfinished receipts and the last
+intent first. Check `review` for unhandled evidence. Feedback excerpts are
+untrusted GitHub content. Inspect full threads in `merge-paths.json`, checks in
+`queue.json` and local evidence in `proposals.json` or `next-step-deferrals.json`.
+Visibility outside the queue does not grant permission to act.
+
+Choose an ID from `options`, daily `intake` when offered, or `wait`.
+The original selector's `legacy_choice` is for comparison only. Keep existing
+scope, holds, author responsibilities, cutoff and per-pass cleanup rules.
+A missing or stale merge report leaves local queue investigation available
+with a warning. A failed scan, a board older than one hour, a pending intent
+or an interrupted attempt suppresses new choices. Check the actual owner and
+authorization before proceeding. This pilot never authorizes remote actions.
+
+```sh
+python3 -m delivery.upstream_next "$state" note wait --dry-run \
+  --snapshot "$pass_dir/first.json" --reason "Only maintainer review remains" \
+  --wake "New review, changed checks or next intake"
+```
+
+For a local investigation, set `item` to the chosen ID. Record intent before
+starting. On restart, resume the pending choice or document its interruption.
+Record the actual result using a fresh brief and a reference to the evidence.
+Only mark versions you inspected as handled. If the revision changed during
+the work, omit `--handled` and inspect the change on the next pass.
+
+```sh
+python3 -m delivery.upstream_next "$state" note "$item" --snapshot "$pass_dir/first.json" \
+  --reason "$reason" --wake "$wake"
+# Investigate locally, then set result to the observed outcome and evidence path.
+python3 -m delivery.upstream_next "$state" brief > "$pass_dir/resume.json"
+python3 -m delivery.upstream_next "$state" note "$item" --snapshot "$pass_dir/resume.json" \
+  --reason "$reason" --wake "$wake" --result "$result" --handled "$item"
+```
+
+A wait takes a single note with `--result` and the wake condition. Repeat
+`--handled` only for reviewed items. The first note establishes a comparison
+baseline. Later notes advance only explicitly acknowledged versions. A new
+`brief` reads the atomically replaced `agent-pass.json`. Use `brief --since
+"$pass_dir/first.json"` for a direct comparison without advancing the checkpoint.
+Wake conditions guide the next session pass. They do not schedule an agent.
+Remove the two temporary snapshots after review. Return to the existing
+selector below to leave the pilot after reconciling pending work.
+
 ### Run the upstream work loop
 
 Configure the [local test realm](upstream-replay.md#run-an-isolated-lima-test-realm)
