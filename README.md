@@ -10,6 +10,8 @@ The agent chooses where to spend its time. ADL keeps the evidence behind that ch
 
 <a id="delivery-proof"></a>
 
+[Find the code, focused tests and recovery steps](AGENTS.md)
+
 ## Quickstart
 
 From the repository root with Python 3.11 or later, run the [offline demo](scripts/demo-brief.py).

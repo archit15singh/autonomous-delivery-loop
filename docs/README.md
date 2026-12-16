@@ -2,6 +2,8 @@
 
 [Try the offline demo](../README.md#quickstart) or [run a local pass with Codex](ci-follow-up.md#let-codex-choose-a-local-investigation).
 
+[Find the code, focused tests and recovery steps](../AGENTS.md)
+
 ## Run and operate
 
 - [Factory operations](factory-operations.md) covers local workers, the operator console, and hosted workflows.
@@ -25,6 +27,7 @@
 
 ## Architecture and research
 
+- [Agent-friendly development and operation plan](agent-friendly-plan.md)
 - [Upstream agent implementation plan](upstream-agent-plan.md)
 - [Runtime operations design](runtime-operations-design.md)
 - [Reviewer improvement](reviewer-improvement.md)
