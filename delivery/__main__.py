@@ -17,7 +17,10 @@ from .verify import Contract
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="For a local campaign brief or checkpoint, run python3 -m delivery.upstream_next --help.",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     validate = commands.add_parser("validate")
     validate.add_argument("contract", type=Path)

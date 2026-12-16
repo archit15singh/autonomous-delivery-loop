@@ -15,10 +15,11 @@ from .upstream_receipts import RECEIPT_FILE
 PASS = "agent-pass.json"
 
 
-def commands(sub):
-    brief = sub.add_parser("brief", help="Summarize local campaign evidence without writing")
+def commands(command):
+    brief = command("brief", "Local read. Summarize campaign evidence and pending work as JSON.")
     brief.add_argument("--since", type=Path, help="Previous brief JSON instead of acknowledged versions")
-    note = sub.add_parser("note", help="Record a local choice or outcome without executing it")
+    note = command("note", "Local write under lock. Save intent or result and log cleanup on results. "
+                   "Use --dry-run for a read-only preview.")
     note.add_argument("choice", help="Eligible ID, intake or wait")
     note.add_argument("--snapshot", type=Path, required=True)
     note.add_argument("--dry-run", action="store_true", help="Compare choices without a checkpoint write")

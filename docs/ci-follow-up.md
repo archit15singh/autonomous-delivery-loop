@@ -215,7 +215,8 @@ python3 -m delivery.upstream_next "$state" note wait --dry-run \
   --wake "New review, changed checks or next intake"
 ```
 
-For a local investigation, set `item` to the chosen ID. Record intent before
+For a local investigation, set `item` to the chosen ID and set `reason` and
+`wake` to the rationale and next check. Record intent before
 starting. On restart, resume the pending choice or document its interruption.
 Record the actual result using a fresh brief and a reference to the evidence.
 Only mark versions you inspected as handled. If the revision changed during
@@ -228,8 +229,18 @@ python3 -m delivery.upstream_next "$state" note "$item" --snapshot "$pass_dir/fi
 python3 -m delivery.upstream_next "$state" brief > "$pass_dir/resume.json"
 # Check jobs, clean up as described below and set cleanup to the actual report.
 python3 -m delivery.upstream_next "$state" note "$item" --snapshot "$pass_dir/resume.json" \
-  --reason "$reason" --wake "$wake" --result "$result" --cleanup "$cleanup" --handled "$item"
+  --reason "$reason" --wake "$wake" --result "$result" --cleanup "$cleanup"
+python3 -m delivery.upstream_next "$state" brief | python3 -m json.tool
 ```
+
+The example leaves evidence for review. Append `--handled "$item"` to the
+result command only for an unchanged PR or proposal you reviewed. On restart,
+if `last` has a null `result`, skip the intent command and use `last.choice`.
+If the checkpoint is stale, read a new brief and reconcile any result already
+recorded before retrying. Compare `last.version` to `versions[item]` in the
+fresh brief. If they differ, report only what you verified, omit `--handled`
+and confirm the new revision remains in `review`. A changed head alone says
+nothing about whether the new tests passed.
 
 A wait takes a single note with `--result`, `--cleanup` and the wake condition. Repeat
 `--handled` only for reviewed items. The first note establishes a comparison

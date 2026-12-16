@@ -101,6 +101,33 @@ class BriefTests(unittest.TestCase):
         self.assertEqual([x["change"] for x in brief["lessons"]], ["D", "C", "B"])
         self.assertEqual(brief["experiment"]["change"], "E")
 
+    def test_cli_help_identifies_campaign_effects_without_state(self):
+        def help_text(module, *args):
+            output = subprocess.check_output([sys.executable, "-B", "-m", module, *args, "--help"], text=True)
+            return " ".join(output.split())
+
+        self.assertIn("delivery.upstream_next", help_text("delivery"))
+        missing = self.state / "absent"
+        overview = help_text("delivery.upstream_next")
+        for command, effect in {
+            "brief": "Local read", "note": "Local write", "refresh": "Local write",
+            "published": "Local lock", "check-issue": "GitHub read", "next": "Local lock",
+            "defer": "Local write", "clear": "Local write", "record": "Local write",
+        }.items():
+            self.assertIn(f"{command} {effect}", overview)
+        record = help_text("delivery.upstream_next", missing, "record")
+        self.assertIn("GitHub", record)
+        self.assertFalse(missing.exists())
+
+    def test_stale_result_preserves_checkpoint_and_cleanup_log(self):
+        self.snapshot()
+        args = ("--result", "Awaiting review", "--cleanup", "No builds")
+        self.note("wait", *args)
+        files = [self.state / name for name in (PASS, "cleanup-receipts.log")]
+        before = [path.read_bytes() for path in files]
+        self.assertIn("Stale", self.note("wait", *args, fails=True))
+        self.assertEqual(before, [path.read_bytes() for path in files])
+
     def test_cleanup_required_before_wait_or_completion(self):
         log = self.state / "cleanup-receipts.log"
         self.snapshot()

@@ -35,7 +35,7 @@ Explain the distinction between campaign `brief` and [factory resume](loop-recov
 
 ## Phase 2 — Make commands explain their effects
 
-**Depends on** the phase 1 map. Start with the two CLI surfaces agents encounter. The [main CLI](../delivery/__main__.py) lists upstream tools but does not point to the separate [campaign CLI](../delivery/upstream_next.py). Its campaign counterpart lists ten commands, only four with summaries at baseline.
+**Depends on** the phase 1 map. Start with the two CLI surfaces agents encounter. The [main CLI](../delivery/__main__.py) lists upstream tools but does not point to the separate [campaign CLI](../delivery/upstream_next.py). Its campaign counterpart lists nine commands, only four with summaries at baseline.
 
 - Point the main help to the campaign CLI. Give each campaign command a one-line purpose and identify local reads, state changes and remote access. Verify each description against the implementation, including locks, history and network lookups.
 - In [CI follow-up](ci-follow-up.md), show one short path from brief to intent, fresh brief, result and recovery. Keep cleanup mandatory and learning optional. Show how to recover from a stale snapshot or changed revision.

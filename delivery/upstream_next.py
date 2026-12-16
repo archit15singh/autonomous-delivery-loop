@@ -201,23 +201,33 @@ def record(state, args, now):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("state", type=Path)
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Local locks may create .next-steps.lock. Report updates save history on changes. "
+               "No command here publishes to GitHub.",
+    )
+    parser.add_argument("state", type=Path, help="Campaign directory containing focus.json and queue.json")
     commands = parser.add_subparsers(dest="command", required=True)
+
+    def command(name, summary):
+        return commands.add_parser(name, help=summary, description=summary)
+
     from . import upstream_brief
-    upstream_brief.commands(commands)
-    commands.add_parser("refresh")
-    commands.add_parser("published")
-    coverage = commands.add_parser("check-issue", help="Look up existing solutions and related PRs")
+    upstream_brief.commands(command)
+    command("refresh", "Local write under lock. Rebuild the next-step report and history.")
+    command("published", "Local lock. List published PR URLs from proposals and receipts.")
+    coverage = command("check-issue", "GitHub read. Check issue coverage and related PRs using local reviews.")
     coverage.add_argument("issue")
-    next_step = commands.add_parser("next", help="Select work from the latest queue")
-    next_step.add_argument("--allow-publish", action="store_true")
-    defer = commands.add_parser("defer")
+    next_step = command("next", "Local lock. Print the selected step as JSON without executing it.")
+    next_step.add_argument("--allow-publish", action="store_true",
+                           help="Include ready proposals in selection only. Grants no permission.")
+    defer = command("defer", "Local write under lock. Defer a PR or proposal and refresh the report.")
     defer.add_argument("id")
     defer.add_argument("--evidence", required=True)
-    clear = commands.add_parser("clear")
+    clear = command("clear", "Local write under lock. Remove a deferral and refresh the report.")
     clear.add_argument("id")
-    update = commands.add_parser("record")
+    update = command("record", "Local write under lock. Update a proposal and refresh the report. Issue-backed "
+                            "qualification, implementation and readiness read GitHub.")
     update.add_argument("id")
     update.add_argument("status")
     update.add_argument("--repository")
