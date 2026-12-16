@@ -1,12 +1,47 @@
 #!/bin/sh
 set -eu
 
+observe_only=false
+if [ "${1:-}" = --observe-only ]; then
+    observe_only=true
+    shift
+elif [ "$#" -eq 2 ] && [ "$2" = --observe-only ]; then
+    observe_only=true
+    set -- "$1"
+fi
+if [ "$#" -ne 1 ]; then
+    echo 'Usage: monitor-upstream-queue.sh STATE [--observe-only]' >&2
+    exit 2
+fi
 state=${1:?expected upstream state directory}
 cd "$(dirname "$0")/.."
 python=${DELIVERY_PYTHON:-python3}
 state=$(cd "$state" && pwd)
+if [ -e "$state/campaign.json" ]; then
+    observe_only=true
+    status=$("$python" - "$state/campaign.json" <<'PYTHON'
+import json
+import sys
+
+try:
+    with open(sys.argv[1]) as stream:
+        status = json.load(stream).get("status")
+except (OSError, ValueError, AttributeError):
+    sys.exit("Cannot read campaign status. Skipping scan.")
+print(status)
+PYTHON
+    )
+    case "$status" in
+        running|waiting) ;;
+        paused|blocked|completed) exit 0 ;;
+        *) echo "Invalid campaign status" >&2; exit 2 ;;
+    esac
+fi
 loop_policy=${DELIVERY_LOOP_POLICY:-}
-if [ -z "$loop_policy" ] && [ -z "${DELIVERY_EVENT_RUNNER:-}" ] &&
+if [ "$observe_only" = true ]; then
+    unset DELIVERY_EVENT_RUNNER
+    loop_policy=
+elif [ -z "$loop_policy" ] && [ -z "${DELIVERY_EVENT_RUNNER:-}" ] &&
     [ -f "$state/autonomous-loop-policy.json" ]; then
     loop_policy="$state/autonomous-loop-policy.json"
 fi

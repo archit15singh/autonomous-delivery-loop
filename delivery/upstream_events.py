@@ -44,6 +44,8 @@ def dispatch(state, runner=None, *, timeout=600):
     path = state / "upstream-events.json"
     with (state / ".upstream-events.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if runner and (state / "campaign.json").exists():
+            raise ValueError("Managed campaign disables legacy dispatch. Use the campaign owner.")
         ledger = read(path, {})
         report = read(state / "next-steps.json", {})
         focus = read(state / "focus.json", {})
@@ -106,6 +108,8 @@ def main():
         parser.error("--timeout must be positive")
     try:
         dispatch(args.state, args.runner, timeout=args.timeout)
+    except ValueError as exc:
+        parser.error(str(exc))
     except subprocess.TimeoutExpired:
         parser.error("The event runner timed out. Reconcile the recorded interruption before retrying.")
 

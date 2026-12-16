@@ -223,7 +223,7 @@ def posts_realm_evidence(action):
             and job.get("post_realm_evidence"))
 
 
-def publish_branch(action):
+def publish_branch(action, *, before_write=None):
     """Push the tested commit to an authorized branch and reconcile the GitHub PR."""
     job = action["recipe"]["publish"]
     repo, fork, branch = action["repository"], job["head_repository"], job["branch"]
@@ -277,12 +277,16 @@ def publish_branch(action):
     expected = action["head"] if url else None
     if (existing[0] if existing else None) != expected:
         raise ValueError("Publication branch changed or already exists")
+    if before_write:
+        before_write()
     subprocess.run(["git", "push", remote, f"{candidate}:{ref}"], cwd=cwd, timeout=60, check=True)
 
     if not url:
         head_ref = branch if fork.casefold() == repo.casefold() else f"{fork.split('/')[0]}:{branch}"
         argv = ["gh", "pr", "create", "-R", repo, "--base", job["base_branch"], "--head", head_ref,
                 "--title", job["title"]]
+        if before_write:
+            before_write()
         if body is None:
             url = subprocess.check_output([*argv, "--body-file", job["body_file"]],
                                           text=True, timeout=60).strip()
@@ -304,6 +308,8 @@ def publish_branch(action):
         else:
             if gh_json("pr", "view", url, "--json", "state,headRefOid") != result:
                 raise ValueError("The PR changed before its verification summary could be posted")
+            if before_write:
+                before_write()
             evidence = subprocess.run(
                 ["gh", "pr", "comment", url, "--body-file", "-"], input=f"{marker}\n{summary}",
                 capture_output=True, check=True, text=True, timeout=60,
@@ -364,6 +370,8 @@ def cycle(state, policy, *, apply=False):
     path = state / RECEIPT_FILE
     with (state / ".autonomous-loop.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if apply and (state / "campaign.json").exists():
+            raise ValueError("Managed campaign disables legacy dispatch. Use the campaign owner.")
         history = read(path, {})
         focus = read(state / "focus.json", {})
         if focus.get("review_at") and datetime.now(timezone.utc) >= datetime.fromisoformat(focus["review_at"]):

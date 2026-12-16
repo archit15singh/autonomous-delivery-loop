@@ -197,7 +197,9 @@ def record(state, args, now):
                                "to": args.status, "evidence": args.evidence})
     current["state"] = args.status
     proposals[args.id] = current
-    write(path, proposals)
+    from .campaign import mutation
+    with mutation(state):
+        write(path, proposals)
 
 
 def main():
@@ -253,6 +255,10 @@ def main():
             return
         with (state / ".next-steps.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            from .campaign import mutation
+            if args.command in ("record", "defer", "clear"):
+                with mutation(state):
+                    pass  # Check ownership before any issue lookup. Recheck at commit.
             if args.command == "record":
                 record(state, args, now)
             proposals = read(state / "proposals.json", {})
@@ -279,10 +285,12 @@ def main():
                 else:
                     raise ValueError("Can only defer an active or backburner PR or an unpublished proposal")
                 deferrals[args.id] = details
-                write(path, deferrals)
+                with mutation(state):
+                    write(path, deferrals)
             elif args.command == "clear":
                 deferrals.pop(args.id, None)
-                write(path, deferrals)
+                with mutation(state):
+                    write(path, deferrals)
             holds = {str(item.get("repository") or item.get("organization")).casefold()
                      for item in read(state / "engagement-holds.json", [])
                      if item["state"] == "do_not_engage"}

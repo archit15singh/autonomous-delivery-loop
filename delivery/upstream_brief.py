@@ -219,15 +219,17 @@ def run(args):
         raise ValueError("Provide a change of 1 to 240 characters")
     if args.dry_run:
         return {"dry_run": True, **prepare_note(args, snapshot)["last"]}
+    from .campaign import mutation
     with (args.state / ".next-steps.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         checkpoint = prepare_note(args, snapshot)
-        if args.result:
-            last = checkpoint["last"]
-            receipt = dict(at=last["at"], choice=last["choice"], **last["cleanup"])
-            with (args.state / "cleanup-receipts.log").open("a") as log:
-                log.write(json.dumps(receipt) + "\n")
-        write(args.state / PASS, checkpoint)
+        with mutation(args.state, reconcile=bool(args.result and "intent" in checkpoint["last"])):
+            if args.result:
+                last = checkpoint["last"]
+                receipt = dict(at=last["at"], choice=last["choice"], **last["cleanup"])
+                with (args.state / "cleanup-receipts.log").open("a") as log:
+                    log.write(json.dumps(receipt) + "\n")
+            write(args.state / PASS, checkpoint)
         return checkpoint["last"]
 
 

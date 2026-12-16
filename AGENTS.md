@@ -17,6 +17,14 @@ Run `python3 -B scripts/demo-brief.py` offline. Run the relevant test, for examp
 `python3 -B -m unittest tests.test_brief_demo -q`. Run
 `python3 -B -m unittest discover -s tests -q` before merging code changes.
 
+## Operate ADL
+
+For “Pause ADL”, run `python3 -B -m delivery.campaign pause` immediately,
+then verify shutdown using [the operator guide](docs/autonomous-campaign.md).
+For start, status, steering or resume, use that guide from the canonical
+checkout. Run the [goal](prompts/goal.md) and [loop](prompts/loop.md)
+only after claiming the campaign. A status request is read-only.
+
 ## Resume a campaign
 
 Read `python3 -B -m delivery.upstream_next "$state" brief` with the supplied

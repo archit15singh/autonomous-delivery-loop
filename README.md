@@ -6,7 +6,7 @@ A maintainer replies on one PR. CI fails on another. Your agent restarts halfway
 
 The agent chooses where to spend its time. ADL keeps the evidence behind that choice and can independently verify a candidate against the behavior you expect.
 
-[Try the loop](#quickstart) · [Run with Codex](docs/ci-follow-up.md#let-codex-choose-a-local-investigation) · [Verify a change](#verify-a-change) · [Documentation](docs/README.md)
+[Try the loop](#quickstart) · [Run a campaign](docs/autonomous-campaign.md) · [Run with Codex](docs/ci-follow-up.md#let-codex-choose-a-local-investigation) · [Verify a change](#verify-a-change) · [Documentation](docs/README.md)
 
 <a id="delivery-proof"></a>
 
@@ -42,7 +42,7 @@ The demo scripts the agent's choice so you can run it without a model, network a
 | Learn | Try one improvement on a relevant pass and report whether it helped. | Carry the experiment and up to three useful lessons into future briefs. |
 | Resume | Record the result and decide what would justify another look. | Track the evidence you reviewed and surface newer revisions. |
 
-The **agent-led loop is an opt-in local pilot**. The existing observer and policy runner keep their current behavior. A recorded decision grants no authority to publish, merge, or deploy.
+The **agent-led loop is an opt-in local pilot**. Unbound campaigns keep their existing observer and policy behavior. A recorded decision grants no authority to publish, merge, or deploy.
 
 ## Use an existing campaign
 

@@ -6,6 +6,8 @@
 
 ## Run and operate
 
+- [Start, pause and resume an autonomous campaign](autonomous-campaign.md).
+
 - [Factory operations](factory-operations.md) covers local workers, the operator console, and hosted workflows.
 - [Resume a delivery loop](loop-recovery.md) after interruption.
 - [Product runtime](product-runtime.md) covers runtime targets and replay.
@@ -27,6 +29,7 @@
 
 ## Architecture and research
 
+- [Autonomous campaign implementation plan](autonomous-campaign-plan.md)
 - [Agent-friendly development and operation plan](agent-friendly-plan.md)
 - [Upstream agent implementation plan](upstream-agent-plan.md)
 - [Runtime operations design](runtime-operations-design.md)
