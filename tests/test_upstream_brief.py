@@ -62,6 +62,28 @@ class BriefTests(unittest.TestCase):
         return self.cli("note", choice, "--snapshot", self.state / "seen", "--reason", "Evidence",
                         "--wake", "New feedback", *args, fails=fails)
 
+    def test_cleanup_required_before_wait_or_completion(self):
+        log = self.state / "cleanup-receipts.log"
+        self.snapshot()
+        self.assertIn("--cleanup", self.note("wait", "--result", "Waiting", fails=True))
+        self.note(IDEA, "--cleanup", "Premature", fails=True)
+        self.note(IDEA)
+        brief = self.snapshot()
+        self.note(IDEA, "--result", "Done", "--cleanup", " ", fails=True)
+        args = ("--result", "Done", "--cleanup", "Cleaned 2 MiB")
+        self.note(IDEA, *args, "--dry-run")
+        self.assertFalse(log.exists())
+        self.assertIsNone(self.cli("brief")["last"]["result"])
+        self.note(IDEA, *args)
+        self.note(IDEA, *args, fails=True)
+        receipt = json.loads(log.read_text())
+        self.assertEqual(receipt["snapshot_free_bytes"], brief["free_bytes"])
+        self.assertGreater(receipt["free_bytes"], 0)
+        self.assertEqual(receipt["report"], "Cleaned 2 MiB")
+        self.assertEqual(self.snapshot()["last"]["cleanup"]["free_bytes"], receipt["free_bytes"])
+        self.note("wait", "--result", "Waiting", "--cleanup", "No scratch")
+        self.assertEqual(len(log.read_text().splitlines()), 2)
+
     def test_read_only_and_multiple_scans(self):
         before = {p: p.read_bytes() for p in self.state.iterdir()}
         first = self.cli("brief")
@@ -74,15 +96,15 @@ class BriefTests(unittest.TestCase):
         second = self.snapshot("--since", self.state / "first")
         self.assertNotIn(PR, second["options"])
         self.assertEqual(second["changed"], [PR])
-        self.note("wait", "--result", "Awaiting review")
+        self.note("wait", "--cleanup", "No builds", "--result", "Awaiting review")
         self.data["merge-paths"]["feedback_delta"] = []
         self.save()
         self.assertEqual(self.snapshot()["changed"], [PR])
         self.path["feedback"][0]["body"] = "Edited"
         self.save()
-        self.note("wait", "--result", "Read first version", "--handled", PR)
+        self.note("wait", "--cleanup", "No builds", "--result", "Read first version", "--handled", PR)
         self.assertEqual(self.snapshot()["changed"], [PR])
-        self.note("wait", "--result", "Read edit", "--handled", PR)
+        self.note("wait", "--cleanup", "No builds", "--result", "Read edit", "--handled", PR)
         self.assertEqual(self.cli("brief")["changed"], [])
 
     def test_comparison_does_not_create_a_lock_or_dispatch(self):
@@ -105,8 +127,8 @@ class BriefTests(unittest.TestCase):
         self.assertEqual(pending["last"]["choice"], IDEA)
         self.assertEqual(pending["options"], [])
         self.assertEqual(pending["changed"], [])
-        self.assertIn("pending", self.note("wait", "--result", "No", fails=True))
-        self.note(IDEA, "--result", "tests passed", "--handled", IDEA)
+        self.assertIn("pending", self.note("wait", "--cleanup", "No builds", "--result", "No", fails=True))
+        self.note(IDEA, "--cleanup", "Cleaned 2 MiB", "--result", "tests passed", "--handled", IDEA)
         resumed = self.snapshot()
         self.assertEqual(resumed["last"]["intent"]["choice"], IDEA)
         self.assertNotIn(IDEA, resumed["review"])
@@ -121,8 +143,8 @@ class BriefTests(unittest.TestCase):
         self.row["head"] = "b"
         self.save()
         self.snapshot()
-        self.note(PR, "--result", "Inspected a", "--handled", PR, fails=True)
-        self.note(PR, "--result", "Inspected a")
+        self.note(PR, "--cleanup", "No builds", "--result", "Inspected a", "--handled", PR, fails=True)
+        self.note(PR, "--cleanup", "No builds", "--result", "Inspected a")
         self.assertEqual(self.cli("brief")["changed"], [PR])
 
     def test_invalidation_and_holds(self):
@@ -135,7 +157,7 @@ class BriefTests(unittest.TestCase):
         self.save()
         self.assertEqual(self.snapshot()["options"], ["intake"])
         self.note(IDEA, fails=True)
-        self.note("intake", "--result", "No qualified issue")
+        self.note("intake", "--cleanup", "No builds", "--result", "No qualified issue")
         self.assertEqual(self.cli("brief")["options"], [])
 
     def test_offline_timestamp_changes_and_checks(self):
@@ -172,7 +194,7 @@ class BriefTests(unittest.TestCase):
         checkpoint["last"]["day"] = "intake:2000-01-01"
         write(self.state / PASS, checkpoint)
         self.snapshot()
-        self.note("intake", "--result", "Prior day complete")
+        self.note("intake", "--cleanup", "No builds", "--result", "Prior day complete")
         self.assertIn("intake", self.cli("brief")["options"])
 
     def test_deferral_interruption_and_partial_scan(self):

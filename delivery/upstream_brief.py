@@ -6,6 +6,7 @@ import fcntl
 from hashlib import sha256
 import json
 from pathlib import Path
+from shutil import disk_usage
 
 from .upstream_holds import STANDING_PR_HOLD, hold_keys
 from .upstream_next import project, read, select_next, write
@@ -24,6 +25,7 @@ def commands(sub):
     note.add_argument("--reason", required=True)
     note.add_argument("--wake", required=True)
     note.add_argument("--result", help="Observed result or evidence reference. Omit to record intent.")
+    note.add_argument("--cleanup", help="With --result, report scratch removed and space recovered or why none was eligible")
     note.add_argument("--handled", action="append", default=[], help="Reviewed item ID, repeatable")
 
 
@@ -38,6 +40,7 @@ def load(state):
     auth = state / "authorization.md"
     data["authorization"] = auth.read_text().strip() if auth.exists() else None
     data["receipts"] = read(state / RECEIPT_FILE, {})
+    data["free_bytes"] = disk_usage(state).free
     data["pass"] = read(state / PASS, {})
     return data
 
@@ -179,6 +182,8 @@ def build(data, now, since=None):
         "last": last, "unfinished": unfinished, "intake": today if intake_due else None,
         "legacy_choice": legacy and legacy["id"], "options": options, "open_pr_owners": dict(waits),
         "items": items, "versions": versions, "baseline": not prior,
+        "free_bytes": data["free_bytes"],
+        "before_result": "Preserve evidence, check active jobs, clean completed campaign scratch and report --cleanup.",
         "changed": changed,
         "review": sorted(k for k in items if (k in options or k in changed or "feedback" in items[k])
                          and acknowledged.get(k) != versions[k]),
@@ -198,11 +203,20 @@ def run(args):
         raise ValueError("Provide nonempty reason, wake condition and outcome")
     if not args.result and (args.handled or (args.choice == "wait" and not args.dry_run)):
         raise ValueError("Record a result before waiting or acknowledging work")
+    if args.result and not (args.cleanup or "").strip():
+        raise ValueError("Provide --cleanup with the space reclaimed or why no scratch was eligible")
+    if args.cleanup is not None and not args.result:
+        raise ValueError("Use --cleanup only with --result")
     if args.dry_run:
         return {"dry_run": True, **prepare_note(args, snapshot)["last"]}
     with (args.state / ".next-steps.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         checkpoint = prepare_note(args, snapshot)
+        if args.result:
+            last = checkpoint["last"]
+            receipt = dict(at=last["at"], choice=last["choice"], **last["cleanup"])
+            with (args.state / "cleanup-receipts.log").open("a") as log:
+                log.write(json.dumps(receipt) + "\n")
         write(args.state / PASS, checkpoint)
         return checkpoint["last"]
 
@@ -241,6 +255,9 @@ def prepare_note(args, snapshot):
               "observed_at": snapshot["observed_at"], "version": snapshot["versions"].get(args.choice)}
     if last and not last.get("result"):
         record["intent"] = last
+    if args.result:
+        record["cleanup"] = dict(report=args.cleanup.strip(), snapshot_free_bytes=snapshot.get("free_bytes"),
+                                 free_bytes=current["free_bytes"])
     if args.choice == "intake":
         record["day"] = record.get("intent", {}).get("day", snapshot["intake"])
         if args.result:

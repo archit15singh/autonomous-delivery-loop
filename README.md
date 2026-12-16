@@ -34,6 +34,7 @@ The demo scripts the agent's choice so you can run it without a model, network a
 | Observe | Read the brief and inspect relevant feedback. | Compare current PRs, checks and proposals with the last checkpoint. |
 | Decide | Choose an investigation, look for a new issue, or wait. | Show eligible options, holds and the existing selector's recommendation. |
 | Investigate | Reproduce the problem and test a change. | Save the intent before work starts and keep it visible across restarts. |
+| Clean up | Save proof, check active jobs, then remove completed campaign scratch. | Show free disk space and require a cleanup report for every result, including waits. |
 | Resume | Record the result and decide what would justify another look. | Track the evidence you reviewed and surface newer revisions. |
 
 The **agent-led loop is an opt-in local pilot**. The existing observer and policy runner keep their current behavior. A recorded decision grants no authority to publish, merge, or deploy.

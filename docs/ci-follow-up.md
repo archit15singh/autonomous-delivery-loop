@@ -226,11 +226,12 @@ python3 -m delivery.upstream_next "$state" note "$item" --snapshot "$pass_dir/fi
   --reason "$reason" --wake "$wake"
 # Investigate locally, then set result to the observed outcome and evidence path.
 python3 -m delivery.upstream_next "$state" brief > "$pass_dir/resume.json"
+# Check jobs, clean up as described below and set cleanup to the actual report.
 python3 -m delivery.upstream_next "$state" note "$item" --snapshot "$pass_dir/resume.json" \
-  --reason "$reason" --wake "$wake" --result "$result" --handled "$item"
+  --reason "$reason" --wake "$wake" --result "$result" --cleanup "$cleanup" --handled "$item"
 ```
 
-A wait takes a single note with `--result` and the wake condition. Repeat
+A wait takes a single note with `--result`, `--cleanup` and the wake condition. Repeat
 `--handled` only for reviewed items. The first note establishes a comparison
 baseline. Later notes advance only explicitly acknowledged versions. A new
 `brief` reads the atomically replaced `agent-pass.json`. Use `brief --since
@@ -238,6 +239,20 @@ baseline. Later notes advance only explicitly acknowledged versions. A new
 Wake conditions guide the next session pass. They do not schedule an agent.
 Remove the two temporary snapshots after review. Return to the existing
 selector below to leave the pilot after reconciling pending work.
+
+#### Clean up before each result or wait
+
+Read `free_bytes` in the brief. Save exact revisions and verification evidence,
+then check running jobs and worktrees. Use the repository's cleanup command
+only for completed, isolated campaign builds. Leave shared caches, active jobs,
+uncommitted work and evidence intact. Set `cleanup` to what you removed and
+the measured recovery, or explain why nothing was eligible. For example,
+`cleanup="No scratch created during issue review"` fits a read-only pass.
+
+ADL records your report in `agent-pass.json` and appends a JSON line to
+`cleanup-receipts.log` with free bytes on the campaign volume at snapshot and
+completion. Other processes can affect those readings. ADL never deletes files
+on your behalf. Intents need no report and dry runs write no receipts.
 
 ### Run the upstream work loop
 
