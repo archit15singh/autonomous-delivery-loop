@@ -206,12 +206,17 @@ class BriefTests(unittest.TestCase):
     def test_intent_cannot_acknowledge_a_new_revision(self):
         self.snapshot()
         self.note(PR)
-        self.row["head"] = "b"
+        self.row["head"] = self.path["head"] = "b"
         self.save()
-        self.snapshot()
+        pending = self.snapshot()
+        self.assertEqual(pending["last"]["head"], "a")
+        self.assertEqual(pending["items"][PR]["head"], "b")
         self.note(PR, "--cleanup", "No builds", "--result", "Inspected a", "--handled", PR, fails=True)
         self.note(PR, "--cleanup", "No builds", "--result", "Inspected a")
-        self.assertEqual(self.cli("brief")["changed"], [PR])
+        recovered = self.cli("brief")
+        self.assertEqual(recovered["last"]["intent"]["head"], "a")
+        self.assertEqual(recovered["changed"], [PR])
+        self.assertIn(PR, recovered["review"])
 
     def test_invalidation_and_holds(self):
         self.snapshot()

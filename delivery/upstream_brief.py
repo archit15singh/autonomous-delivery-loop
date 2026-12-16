@@ -180,20 +180,19 @@ def build(data, now, since=None):
         options.append("intake")
     return {
         "objective": "Advance meaningful verified upstream merges. Local investigation only.",
+        "warnings": warnings, "last": last, "unfinished": unfinished, "changed": changed,
         "campaign": campaign, "scope": scope, "cutoff": focus["review_at"], "observed_at": observed,
-        "authorization": data["authorization"], "holds": sorted(holds), "warnings": warnings,
-        "last": last, "unfinished": unfinished, "intake": today if intake_due else None,
+        "authorization": data["authorization"], "holds": sorted(holds), "intake": today if intake_due else None,
         "legacy_choice": legacy and legacy["id"], "options": options, "open_pr_owners": dict(waits),
-        "items": items, "versions": versions, "baseline": not prior,
         "experiment": checkpoint.get("experiment"), "lessons": checkpoint.get("lessons", []),
         "reflect": "Test the experiment when relevant. Report --verdict with evidence in --result. "
                    "If an outcome suggests a better approach, propose one --try-next. Lessons are advisory.",
         "free_bytes": data["free_bytes"],
         "before_result": "Preserve evidence, check active jobs, clean completed campaign scratch and report --cleanup.",
-        "changed": changed,
         "review": sorted(k for k in items if (k in options or k in changed or "feedback" in items[k])
                          and acknowledged.get(k) != versions[k]),
         "absent": sorted(known.keys() - versions.keys()), "checkpoint": version(checkpoint),
+        "items": items, "versions": versions, "baseline": not prior,
     }
 
 
@@ -263,6 +262,8 @@ def prepare_note(args, snapshot):
     record = {"choice": args.choice, "at": now.isoformat(), "reason": args.reason, "wake": args.wake,
               "result": args.result, "legacy_choice": snapshot["legacy_choice"],
               "observed_at": snapshot["observed_at"], "version": snapshot["versions"].get(args.choice)}
+    if not args.result and (head := current["items"].get(args.choice, {}).get("head")):
+        record["head"] = head
     if last and not last.get("result"):
         record["intent"] = last
     if args.result:

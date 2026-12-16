@@ -236,6 +236,9 @@ python3 -m delivery.upstream_next "$state" brief | python3 -m json.tool
 The example leaves evidence for review. Append `--handled "$item"` to the
 result command only for an unchanged PR or proposal you reviewed. On restart,
 if `last` has a null `result`, skip the intent command and use `last.choice`.
+For PRs, compare the original `last.head` with `items[id].head`. Older intents
+may lack a head. Use saved evidence in that case and leave it unknown if
+unverified. A recorded head identifies only the starting revision.
 If the checkpoint is stale, read a new brief and reconcile any result already
 recorded before retrying. Compare `last.version` to `versions[item]` in the
 fresh brief. If they differ, report only what you verified, omit `--handled`

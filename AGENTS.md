@@ -21,8 +21,9 @@ Run `python3 -B scripts/demo-brief.py` offline. Run the relevant test, for examp
 
 Read `python3 -B -m delivery.upstream_next "$state" brief` with the supplied
 campaign directory. Check warnings, unfinished receipts and `last` before
-selecting work. If `last.result` is null, resume that choice. Use a fresh
-snapshot for the result and cleanup. If evidence changed, omit `--handled`
+selecting work. If `last` exists with a null result, resume that choice.
+Compare the starting PR head in `last.head` (when present) with `items[id].head`.
+Use a fresh snapshot for the result and cleanup. If evidence changed, omit `--handled`
 and verify the new revision remains in `review`. Reconcile uncertain writes
 before retrying. Check current authorization and holds before external actions.
 
