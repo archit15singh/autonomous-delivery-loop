@@ -1,4 +1,6 @@
-# Delivery Proof documentation
+# ADL · Agent Delivery Loop
+
+[Try the offline demo](../README.md#quickstart) or [run a local pass with Codex](ci-follow-up.md#let-codex-choose-a-local-investigation).
 
 ## Run and operate
 
@@ -8,6 +10,7 @@
 
 ## Verify a change
 
+- [Grade and repair a candidate](candidate-verification.md) with a trusted workflow.
 - [Replay an upstream regression](upstream-replay.md).
 - [Factory interfaces](factory-interfaces.md) describes outcome contracts and delivery evidence.
 - [Canary metrics](canary-metrics.md) explains how runtime health is evaluated.
