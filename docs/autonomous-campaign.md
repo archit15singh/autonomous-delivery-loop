@@ -87,6 +87,8 @@ specific decision or evidence needed.
 ## Pause and hand off
 
 Run `python3 -B -m delivery.campaign pause` first. This revokes local ownership.
+Check the returned GPU record. For any outstanding private job follow the
+[cancellation procedure](gpu-testing.md#pause-or-recover) and verify it separately.
 Stop only campaign-owned workers, observer and wake automation. Preserve
 receipts, job references and any in-flight results. Pause the native goal
 in its owning session. Verify local status and each host handle separately.

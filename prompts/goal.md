@@ -4,6 +4,9 @@ Advance verified contributions in the active campaign. Resolve actionable PR
 feedback and pursue qualified new issues while existing work waits. Optimize
 for meaningful, reproducible improvements that maintainers can merge.
 
+Use [GPU testing](../docs/gpu-testing.md) only for authorized public ML work
+that needs CUDA. Spend $0. Keep external reproductions separate from upstream CI.
+
 Prioritize actionable PR feedback, fixable CI and ready handoffs. For new
 work follow [portfolio selection](../docs/portfolio.md) when configured.
 Give priority to NVIDIA, OpenAI and Anthropic and high-impact AI infrastructure.
