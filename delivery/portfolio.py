@@ -33,6 +33,12 @@ def score(ratings):
     return sum(WEIGHTS[k] * v // 5 for k, v in ratings.items())
 
 
+def priority(kind, depth):
+    if kind in ("documentation", "other") or depth <= 2:
+        return "fallback"
+    return "substantial" if depth >= 4 else "standard"
+
+
 def rank(focus, ledger, holds, portfolio):
     scope = [entry["repository"] for entry in focus["repositories"]]
     profiles = portfolio["repositories"]
@@ -70,11 +76,18 @@ def rank(focus, ledger, holds, portfolio):
             raise ValueError(f"Need a complete evidence-backed assessment for {url}")
         points = score(ratings)
         if ratings["depth"] and ratings["acceptance"] and ratings["reproducibility"]:
-            queues["autonomous"].append(dict(repository=repo, issue=url, score=points,
-                                              ratings=ratings, evidence=lead["evidence"]))
+            kind = lead.get("work_type", "unclassified")
+            if kind not in ("implementation", "testing", "documentation", "other", "unclassified"):
+                raise ValueError(f"Unknown work type for {url}")
+            queues["autonomous"].append(dict(
+                repository=repo, issue=url, score=points, ratings=ratings, evidence=lead["evidence"],
+                work_type=kind, priority=priority(kind, ratings["depth"])))
     for rows in queues.values():
         rows.sort(key=lambda r: (-r["score"], cursor(ledger[r["repository"]]),
                                  r["repository"], r.get("issue", "")))
+    # Stable sort preserves the six-factor score and rotation within each band.
+    bands = ("substantial", "standard", "fallback")
+    queues["autonomous"].sort(key=lambda row: bands.index(row["priority"]))
     return queues
 
 
@@ -116,6 +129,13 @@ def progress(focus, portfolio, audit):
                 daily[when.astimezone(end.tzinfo).date().isoformat()] += 1
     labels = portfolio.get("work_types", {})
     types = Counter(labels.get(url, "unclassified") for url in opened)
+    # A code label alone says nothing about the depth of the delivered change.
+    depths = portfolio.get("work_depths", {})
+    assessed = {url for url in opened.keys() | merged
+                if type(depths.get(url)) is int and 1 <= depths[url] <= 5}
+    substantial = {url for url in assessed
+                   if labels.get(url) in ("implementation", "testing") and depths[url] >= 4}
+
     def percent(n):
         return round(100 * n / len(opened), 2) if opened else None
 
@@ -123,7 +143,10 @@ def progress(focus, portfolio, audit):
                 opened=len(opened), merged=len(merged), repositories=len(by_repo),
                 organizations=len(orgs), priority_merges=priority, daily_merges=daily,
                 merges_by_domain=domains, merges_by_organization=orgs, merges_by_repository=by_repo,
-                work_types=types, substantive_percent=percent(types["implementation"] + types["testing"]),
+                work_types=types, implementation_or_testing_percent=percent(types["implementation"] + types["testing"]),
+                substantive_percent=percent(len(opened.keys() & substantial)),
+                substantive_merges=len(merged & substantial),
+                missing_depth=len((opened.keys() | merged) - assessed),
                 above_concentration_target={r: percent(n) for r, n in Counter(opened.values()).items()
                                             if 100 * n > TARGETS["max_repository_percent"] * len(opened)})
 

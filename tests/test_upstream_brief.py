@@ -62,6 +62,40 @@ class BriefTests(unittest.TestCase):
         return self.cli("note", choice, "--snapshot", self.state / "seen", "--reason", "Evidence",
                         "--wake", "New feedback", *args, fails=fails)
 
+    def test_review_trace_survives_passes_without_claiming_resolution(self):
+        self.row["head"] = "b" * 40
+        self.path["head"] = self.row["head"]
+        self.save()
+        self.snapshot()
+        trace = dict(comment=PR + "#discussion_r42", reviewed="a" * 40, fix="b" * 40,
+                     cause="Cleared hover too early", test="red.log then green.log",
+                     ci="pending", reply=PR + "#discussion_r43", lesson="Check canceled replay")
+        path = self.state / "trace.json"
+        result = ("--result", "Reproduced and fixed", "--cleanup", "No scratch", "--review-file", path)
+        for bad in (dict(fix="c" * 40), dict(comment=PR + "4#discussion_r42"),
+                    dict(test=""), dict(status="accepted"), dict(reply="elsewhere")):
+            write(path, [trace | bad])
+            self.note(PR, *result, fails=True)
+        write(path, [trace])
+        self.note(PR, "--review-file", path, fails=True)
+        self.note("wait", *result, fails=True)
+        self.note(PR, *result, "--dry-run")
+        self.assertFalse((self.state / PASS).exists())
+        self.note(PR, "--result", "Pushed fix", "--cleanup", "None")
+        self.snapshot()
+        self.note("wait", *result)
+        self.assertIn(trace["lesson"], self.snapshot()["review_lessons"])
+        self.note("wait", "--result", "CI running", "--cleanup", "None")
+        history = self.cli("brief", "--review-history")
+        self.assertEqual(history[0]["pr"], PR)
+        self.assertEqual(history[0]["comment"], trace["comment"])
+        self.assertEqual(history[0]["status"], "pending")
+        self.snapshot()
+        write(path, [dict(trace, status="approved", evidence=PR + "#pullrequestreview-54")])
+        self.note("wait", *result)
+        self.assertEqual([r["status"] for r in self.cli("brief", "--review-history")],
+                         ["pending", "approved"])
+
     def test_factory_portfolio_report_is_not_a_ranking_config(self):
         write(self.state / "portfolio.json", {"counts": {}, "prs": [], "scorecard": {}})
         self.assertNotIn("portfolio", self.snapshot())
