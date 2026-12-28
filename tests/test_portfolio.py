@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 import json
 
-from delivery.intake_activity import fetch
+from delivery.intake_activity import fetch, partition
 from delivery.portfolio import progress, rank, score
 
 
@@ -36,6 +36,13 @@ class PortfolioTests(unittest.TestCase):
         for invalid in (6, -1, True, 3.5):
             with self.assertRaises(ValueError):
                 score(dict(depth=invalid))
+
+    def test_oldest_cursor_first_across_timezones(self):
+        for row in self.ledger.values():
+            row.update(cursor="2026-12-23T04:00:00Z", proposals="", open_prs=0, verified_window_merges=0)
+        self.ledger["org/r9"]["cursor"] = "2026-12-23T09:00:00+05:30"
+        self.assertEqual(self.queues()["discovery"][0]["repository"], "org/r9")
+        self.assertEqual(partition(self.focus, self.ledger, set())["discovery"][0], "org/r9")
 
     def test_gates_win_over_rank(self):
         self.assertEqual(len(self.queues("org")["watchlist"]), 250)
