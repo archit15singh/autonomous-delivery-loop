@@ -1,0 +1,98 @@
+import re
+import unittest
+from unittest.mock import patch
+import json
+
+from delivery.intake_activity import fetch
+from delivery.portfolio import progress, rank, score
+
+
+class PortfolioTests(unittest.TestCase):
+    def setUp(self):
+        self.profiles = {f"org/r{i}": dict(lane="discovery", reason="Policy checked",
+                         organization="org", domain="inference", priority=True,
+                         ratings=dict(reputation=5, ai_infrastructure=4)) for i in range(250)}
+        self.focus = dict(started_at="2026-12-20T00:00:00+05:30", review_at="2026-12-29T00:00:00+05:30",
+                          repositories=[dict(repository=r) for r in self.profiles])
+        self.ledger = {r: dict(cursor="2026-12-20T00:00:00Z", next_owner="ADL") for r in self.profiles}
+        self.url = "https://github.com/org/r1/issues/7"
+        self.lead = dict(eligible=True, evidence="Maintainer request and local regression",
+                         ratings=dict(depth=5, acceptance=4, responsiveness=3, reproducibility=2))
+        self.config = dict(repositories=self.profiles, issues={self.url: self.lead})
+
+    def queues(self, *holds):
+        return rank(self.focus, self.ledger, set(holds), self.config)
+
+    def test_weighted_issue_priority_and_rotation(self):
+        self.ledger["org/r5"]["cursor"] = "2026-12-18T00:00:00Z"
+        self.profiles["org/r6"]["ratings"]["ai_infrastructure"] = 5
+        self.config["issues"][self.url[:-1]+"8"] = dict(
+            self.lead, ratings=dict(self.lead["ratings"], depth=4))
+        q = self.queues()
+        self.assertEqual([r["repository"] for r in q["discovery"][:2]], ["org/r6", "org/r5"])
+        self.assertEqual([r["score"] for r in q["autonomous"]], [85, 81])
+        self.assertEqual(q["autonomous"][0]["issue"], self.url)
+        self.assertEqual(score({}), 0)
+        for invalid in (6, -1, True, 3.5):
+            with self.assertRaises(ValueError):
+                score(dict(depth=invalid))
+
+    def test_gates_win_over_rank(self):
+        self.assertEqual(len(self.queues("org")["watchlist"]), 250)
+        self.assertFalse(self.queues("org/r1")["autonomous"])
+        self.profiles["org/r1"]["lane"] = "watchlist"
+        self.assertFalse(self.queues()["autonomous"])
+        self.profiles["org/r1"]["lane"] = "discovery"
+        self.ledger["org/r1"]["publication_gate"] = "human"
+        self.assertEqual(len(self.queues()["human_review"]), 1)
+        self.assertFalse(self.queues()["autonomous"])
+        del self.ledger["org/r1"]["publication_gate"]
+        self.ledger["org/r1"].update(next_owner="human", open_prs=1)
+        self.assertFalse(self.queues()["autonomous"])
+        self.ledger["org/r1"]["next_owner"] = "ADL"
+        self.lead["eligible"] = False
+        self.assertFalse(self.queues()["autonomous"])
+        self.lead["eligible"] = True
+        self.lead["ratings"]["depth"] = 0
+        self.assertFalse(self.queues()["autonomous"])
+        self.lead["evidence"] = ""
+        with self.assertRaises(ValueError):
+            self.queues()
+
+    def test_reject_drift_and_unscoped_leads(self):
+        self.config["issues"]["https://github.com/elsewhere/r/issues/2"] = self.lead
+        with self.assertRaises(ValueError):
+            self.queues()
+        self.config["issues"].clear()
+        self.focus["repositories"].append(dict(repository="ORG/R1"))
+        with self.assertRaises(ValueError):
+            self.queues()
+
+    @patch("delivery.intake_activity.subprocess.check_output")
+    def test_batched_250(self, api):
+        def response(args):
+            query = args[-1]
+            self.assertLessEqual(query.count("nameWithOwner"), 20)
+            return json.dumps({"data": {f"r{i}": dict(nameWithOwner="org/"+name,
+                              issues=dict(nodes=[]), pullRequests=dict(nodes=[]))
+                              for i, name in enumerate(re.findall('name:"(r[0-9]+)"', query))}})
+        api.side_effect = response
+        self.assertEqual(len(fetch(list(self.ledger), self.ledger)), 250)
+        self.assertEqual(api.call_count, 13)
+
+    def test_window_metrics_deduplicate_and_keep_unclassified(self):
+        audit = dict(started_at=self.focus["started_at"], cutoff=self.focus["review_at"],
+                     observed_at="2026-12-28T00:00:00Z", preview=True,
+                     repositories=[dict(repository=r, opened=[], merged=[]) for r in self.profiles])
+        pr = dict(url="https://github.com/org/r0/pull/1", merged_at="2026-12-21T20:00:00Z", commit="abc")
+        audit["repositories"][0].update(opened=[pr, dict(url=pr["url"]+"2")], merged=[pr, pr])
+        self.config["work_types"] = {pr["url"]: "testing"}
+        result = progress(self.focus, self.config, audit)
+        self.assertEqual(result["daily_merges"], {"2026-12-22": 1})
+        self.assertEqual(result["merges_by_domain"], {"inference": 1})
+        self.assertEqual(result["priority_merges"], 1)
+        self.assertEqual(result["substantive_percent"], 50)
+        self.assertEqual(result["above_concentration_target"], {"org/r0": 100})
+        pr["commit"] = ""
+        with self.assertRaises(ValueError):
+            progress(self.focus, self.config, audit)

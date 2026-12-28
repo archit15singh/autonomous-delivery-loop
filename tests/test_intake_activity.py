@@ -1,0 +1,64 @@
+import unittest
+
+from delivery.intake_activity import changes, partition, query
+
+
+class ActivityTests(unittest.TestCase):
+    def setUp(self):
+        self.names = ["org/repo", "org/cla", "other/agent", "org/pr", "org/human"]
+        self.focus = {"repositories": [{"repository": name} for name in self.names]}
+        self.ledger = {name: dict(cursor="2026-12-23T08:40:26.700000+00:00", open_prs=0,
+                                  proposals="", verified_window_merges=0, next_owner="ADL")
+                       for name in self.names}
+
+    def test_full_roster_survives_with_personal_and_held_projects_out_of_query(self):
+        self.ledger["org/cla"]["publication_gate"] = "personal"
+        self.ledger["org/pr"]["open_prs"] = 1
+        self.ledger["org/human"]["next_owner"] = "human contributor"
+        groups = partition(self.focus, self.ledger, {"other"})
+        self.assertEqual(groups["discovery"], ["org/repo"])
+        self.assertEqual(groups["represented"], ["org/pr"])
+        self.assertEqual(groups["recheck"], ["org/cla", "other/agent", "org/human"])
+        self.assertNotIn("other", query(groups["discovery"]))
+        del self.ledger["org/pr"]
+        with self.assertRaises(ValueError):
+            partition(self.focus, self.ledger, set())
+
+    def test_match_rest_overlap_at_cursor_second_and_distinguish_pr_only(self):
+        issue = dict(updatedAt="2026-12-23T08:40:25Z")
+        pr = dict(updatedAt="2026-12-23T08:40:26Z")
+        row = dict(nameWithOwner="Org/Repo", issues={"nodes": [issue]}, pullRequests={"nodes": [pr]})
+        response = {"data": {"r0": row}}
+        self.assertEqual(changes(["org/repo"], self.ledger, response), {"org/repo": {"pullRequests": pr}})
+        row["pullRequests"]["nodes"] = []
+        self.assertEqual(changes(["org/repo"], self.ledger, response), {"org/repo": {}})
+        row["nameWithOwner"] = "elsewhere/repo"
+        with self.assertRaises(ValueError):
+            changes(["org/repo"], self.ledger, response)
+        with self.assertRaises(ValueError):
+            changes(["org/repo"], self.ledger, {"errors": ["partial"]})
+
+    def test_candidate_only_history_does_not_hide_independent_issues(self):
+        row = self.ledger["org/repo"]
+        row["proposals"] = "proposal:a proposal:b"
+        proposals = {key: dict(repository="org/repo", state=state)
+                     for key, state in zip(row["proposals"].split(), ["candidate", "dropped"])}
+
+        def group():
+            groups = partition(self.focus, self.ledger, set(), proposals)
+            return [name for name, repos in groups.items() if "org/repo" in repos]
+
+        self.assertEqual(group(), ["discovery"])
+        row["publication_gate"] = "personal"
+        self.assertEqual(group(), ["recheck"])
+        del row["publication_gate"]
+        row["next_owner"] = "operator"
+        self.assertEqual(group(), ["recheck"])
+        row["next_owner"] = "ADL"
+        for state in ("qualified", "verification", "ready", "published", "unknown"):
+            proposals["proposal:b"]["state"] = state
+            self.assertEqual(group(), ["represented"])
+        proposals["proposal:b"].update(state="candidate", repository="other/agent")
+        self.assertEqual(group(), ["represented"])
+        del proposals["proposal:b"]
+        self.assertEqual(group(), ["represented"])

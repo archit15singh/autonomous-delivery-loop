@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from shutil import disk_usage
 
+from .portfolio import rank
 from .upstream_holds import STANDING_PR_HOLD, hold_keys
 from .upstream_next import project, read, select_next, write
 from .upstream_receipts import RECEIPT_FILE
@@ -41,6 +42,9 @@ def load(state):
     names = ["focus", "queue", "queue-scan-health", "next-steps", "proposals",
              "next-step-deferrals", "engagement-holds", "merge-paths", "upstream-events"]
     data = {name: read(state / (name + ".json"), None) for name in names}
+    if (state / "portfolio.json").exists():
+        data["portfolio"] = read(state / "portfolio.json", {})
+        data["coverage"] = read(state / "coverage.json", {})
     auth = state / "authorization.md"
     data["authorization"] = auth.read_text().strip() if auth.exists() else None
     data["receipts"] = read(state / RECEIPT_FILE, {})
@@ -179,7 +183,17 @@ def build(data, now, since=None):
     intake_due = not events.get(today, {}).get("result") and checkpoint.get("intake") != today
     if available and intake_due:
         options.append("intake")
+    priority = {}
+    if "portfolio" in data:
+        queues = rank(focus, data["coverage"], holds, data["portfolio"])
+        priority["portfolio"] = {
+            "version": version(queues),
+            "counts": {k: len(v) for k, v in queues.items()},
+            "issues": queues["autonomous"][:5] if "intake" in options else [],
+            "research": queues["discovery"][:5] if "intake" in options else [],
+        }
     return {
+        **priority,
         "objective": "Advance meaningful verified upstream merges. Local investigation only.",
         "warnings": warnings, "last": last, "unfinished": unfinished, "changed": changed,
         "campaign": campaign, "scope": scope, "cutoff": focus["review_at"], "observed_at": observed,
@@ -250,7 +264,8 @@ def prepare_note(args, snapshot):
         if (any(snapshot[k] != current[k] for k in ("authorization", "cutoff", "holds"))
                 or args.choice not in current["options"] or args.choice not in snapshot["options"]
                 or snapshot["versions"].get(args.choice) != current["versions"].get(args.choice)
-                or (args.choice == "intake" and snapshot["intake"] != current["intake"])):
+                or (args.choice == "intake" and (snapshot["intake"] != current["intake"]
+                    or snapshot.get("portfolio") != current.get("portfolio")))):
             raise ValueError("Choice unavailable or stale")
     # Establish a baseline once. Never advance an unseen change on a later wait.
     versions = previous.get("versions", dict(snapshot["versions"]))
