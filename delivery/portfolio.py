@@ -10,10 +10,18 @@ import re
 from .upstream_holds import hold_keys
 from .work_intake import ISSUE_URL
 
+CONFIG = "intake-priorities.json"
 WEIGHTS = dict(reputation=25, ai_infrastructure=25, depth=20, acceptance=15,
                responsiveness=10, reproducibility=5)
 TARGETS = dict(daily_merges=10, repositories=100, organizations=60, priority_merges=50,
                substantive_percent=75, max_repository_percent=10)
+
+
+def cursor(row):
+    stamp = datetime.fromisoformat(row["cursor"])
+    if stamp.tzinfo is None:
+        raise ValueError("Intake cursor requires a timezone")
+    return stamp
 
 
 def score(ratings):
@@ -65,7 +73,7 @@ def rank(focus, ledger, holds, portfolio):
             queues["autonomous"].append(dict(repository=repo, issue=url, score=points,
                                               ratings=ratings, evidence=lead["evidence"]))
     for rows in queues.values():
-        rows.sort(key=lambda r: (-r["score"], ledger[r["repository"]]["cursor"],
+        rows.sort(key=lambda r: (-r["score"], cursor(ledger[r["repository"]]),
                                  r["repository"], r.get("issue", "")))
     return queues
 
@@ -129,7 +137,7 @@ def main():
     def load(name):
         return json.loads((args.state / (name + ".json")).read_text())
 
-    focus, portfolio = load("focus"), load("portfolio")
+    focus, portfolio = load("focus"), json.loads((args.state / CONFIG).read_text())
     queues = rank(focus, load("coverage"), hold_keys(load("engagement-holds")), portfolio)
     result = dict(weights=WEIGHTS, **queues)
     if args.audit:

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from .portfolio import rank
+from .portfolio import CONFIG, cursor, rank
 from .upstream_holds import hold_keys
 
 
@@ -15,7 +15,7 @@ def partition(focus, ledger, holds, proposals=None):
     if sorted(scope) != sorted(ledger):
         raise ValueError("Coverage and focus disagree")
     groups = {"represented": [], "recheck": [], "discovery": []}
-    for repo in sorted(scope, key=lambda name: ledger[name]["cursor"]):
+    for repo in sorted(scope, key=lambda name: cursor(ledger[name])):
         row = ledger[repo]
         records = (proposals.get(key, {}) for key in row["proposals"].split())
         if {repo.casefold(), repo.split("/")[0].casefold()} & holds:
@@ -53,7 +53,7 @@ def changes(repos, ledger, response):
         source = response["data"][f"r{index}"]
         if not source or source["nameWithOwner"].casefold() != repo.casefold():
             raise ValueError(f"Missing or renamed repository: {repo}")
-        since = datetime.fromisoformat(ledger[repo]["cursor"]).replace(microsecond=0)
+        since = cursor(ledger[repo]).replace(microsecond=0)
         result[repo] = {kind: row for kind in ("issues", "pullRequests")
                         for row in source[kind]["nodes"]
                         if datetime.fromisoformat(row["updatedAt"]) >= since}
@@ -80,7 +80,7 @@ def main():
     proposals = json.loads(path.read_text()) if path.exists() else {}
     groups = partition(focus, ledger, hold_keys(holds), proposals)
     repos = groups.pop("discovery")
-    config = args.state / "portfolio.json"
+    config = args.state / CONFIG
     if config.exists():
         queues = rank(focus, ledger, hold_keys(holds), json.loads(config.read_text()))
         eligible = [r["repository"] for r in queues["discovery"]]

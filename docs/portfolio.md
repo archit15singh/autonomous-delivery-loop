@@ -10,7 +10,7 @@ govern every action. Keep campaign data under the local state directory.
 For a 250-target campaign keep the approved 100 and add 150 distinct projects
 only when the operator has approved that scope. Preserve earlier coverage,
 receipts, holds and deadlines. Use the same exact owner/repository names in
-focus.json, coverage.json and portfolio.json. Never add a target from a score.
+focus.json, coverage.json and intake-priorities.json. Never add a target from a score.
 Record group affiliations explicitly so that several SDKs from one company
 count as one organization. Use project or foundation names where appropriate.
 
@@ -30,7 +30,8 @@ publication_gate for a personal or policy prerequisite. Example for one repo:
 }
 ```
 
-Use this shape in portfolio.json. The example is fictional.
+Use this shape in intake-priorities.json. The example is fictional.
+Keep the factory report in portfolio.json separate from these inputs.
 
 ```json
 {

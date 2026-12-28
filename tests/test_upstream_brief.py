@@ -62,15 +62,21 @@ class BriefTests(unittest.TestCase):
         return self.cli("note", choice, "--snapshot", self.state / "seen", "--reason", "Evidence",
                         "--wake", "New feedback", *args, fails=fails)
 
+    def test_factory_portfolio_report_is_not_a_ranking_config(self):
+        write(self.state / "portfolio.json", {"counts": {}, "prs": [], "scorecard": {}})
+        self.assertNotIn("portfolio", self.snapshot())
+        self.note("intake")
+        self.assertEqual(self.snapshot()["last"]["choice"], "intake")
+
     def test_portfolio_only_adds_advice_without_changing_options(self):
         base = self.snapshot()
-        write(self.state / "portfolio.json", {"repositories": {"team/repo": dict(
+        write(self.state / "intake-priorities.json", {"repositories": {"team/repo": dict(
             lane="discovery", reason="Check issues", ratings=dict(reputation=4, ai_infrastructure=3))}})
-        write(self.state / "coverage.json", {"team/repo": dict(cursor="2026-01-01", next_owner="ADL")})
+        write(self.state / "coverage.json", {"team/repo": dict(cursor="2026-01-01T00:00:00Z", next_owner="ADL")})
         current = self.snapshot()
         self.assertEqual(current["options"], base["options"])
         self.assertEqual(current["portfolio"]["research"][0]["score"], 35)
-        write(self.state / "coverage.json", {"team/repo": dict(cursor="2026-01-01", next_owner="human")})
+        write(self.state / "coverage.json", {"team/repo": dict(cursor="2026-01-01T00:00:00Z", next_owner="human")})
         self.assertIn("stale", self.note("intake", fails=True))
         self.snapshot()
         self.note("intake")

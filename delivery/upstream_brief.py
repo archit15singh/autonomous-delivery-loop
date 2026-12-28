@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from shutil import disk_usage
 
-from .portfolio import rank
+from .portfolio import CONFIG, rank
 from .upstream_holds import STANDING_PR_HOLD, hold_keys
 from .upstream_next import project, read, select_next, write
 from .upstream_receipts import RECEIPT_FILE
@@ -42,8 +42,8 @@ def load(state):
     names = ["focus", "queue", "queue-scan-health", "next-steps", "proposals",
              "next-step-deferrals", "engagement-holds", "merge-paths", "upstream-events"]
     data = {name: read(state / (name + ".json"), None) for name in names}
-    if (state / "portfolio.json").exists():
-        data["portfolio"] = read(state / "portfolio.json", {})
+    if (state / CONFIG).exists():
+        data["portfolio"] = read(state / CONFIG, {})
         data["coverage"] = read(state / "coverage.json", {})
     auth = state / "authorization.md"
     data["authorization"] = auth.read_text().strip() if auth.exists() else None
