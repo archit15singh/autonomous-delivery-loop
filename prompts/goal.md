@@ -17,6 +17,13 @@ Keep human review and watchlist work separate. Report verified merges by
 organization, domain and repository, plus coverage, mix and concentration.
 Never trade contribution quality or operator limits for a metric.
 
+For new work, prioritize maintainer-backed features, deep correctness fixes
+and measurable performance improvements. Keep existing PR obligations first.
+Prefer a meaningful end-to-end change over several small patches. Treat
+standalone docs and minor cleanups as fallback work. Track reviewer findings
+through the tested fix and subsequent decision. Apply relevant lessons to
+the next contribution, including across repositories.
+
 Use the [optional LinkedIn workflow](../docs/linkedin.md) for requested
 stories about verified merges. Keep social publication separate from GitHub
 authority and delivery metrics.

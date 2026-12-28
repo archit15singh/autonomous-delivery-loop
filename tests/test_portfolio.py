@@ -37,6 +37,18 @@ class PortfolioTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 score(dict(depth=invalid))
 
+    def test_substantial_work_beats_easy_brand_wins(self):
+        self.profiles["org/r1"]["ratings"] = dict(reputation=2, ai_infrastructure=2)
+        for i, kind, depth in [(2, "documentation", 5), (3, "implementation", 2),
+                               (4, "testing", 3)]:
+            self.config["issues"][f"https://github.com/org/r{i}/issues/1"] = dict(
+                self.lead, work_type=kind, ratings=dict(self.lead["ratings"], depth=depth))
+        rows = self.queues()["autonomous"]
+        self.assertEqual([r["repository"] for r in rows], ["org/r1", "org/r4", "org/r2", "org/r3"])
+        self.assertLess(rows[0]["score"], rows[1]["score"])
+        self.assertEqual([r["priority"] for r in rows], ["substantial", "standard", "fallback", "fallback"])
+        self.assertEqual(self.queues("org/r1")["autonomous"][0]["priority"], "standard")
+
     def test_oldest_cursor_first_across_timezones(self):
         for row in self.ledger.values():
             row.update(cursor="2026-12-23T04:00:00Z", proposals="", open_prs=0, verified_window_merges=0)
@@ -94,7 +106,14 @@ class PortfolioTests(unittest.TestCase):
         pr = dict(url="https://github.com/org/r0/pull/1", merged_at="2026-12-21T20:00:00Z", commit="abc")
         audit["repositories"][0].update(opened=[pr, dict(url=pr["url"]+"2")], merged=[pr, pr])
         self.config["work_types"] = {pr["url"]: "testing"}
+        baseline = progress(self.focus, self.config, audit)
+        self.assertEqual(baseline["implementation_or_testing_percent"], 50)
+        self.assertEqual(baseline["substantive_percent"], 0)
+        self.assertEqual(baseline["missing_depth"], 2)
+        self.config["work_types"][pr["url"]+"2"] = "documentation"
+        self.config["work_depths"] = {pr["url"]: 4, pr["url"]+"2": 5}
         result = progress(self.focus, self.config, audit)
+        self.assertEqual(result["substantive_merges"], 1)
         self.assertEqual(result["daily_merges"], {"2026-12-22": 1})
         self.assertEqual(result["merges_by_domain"], {"inference": 1})
         self.assertEqual(result["priority_merges"], 1)

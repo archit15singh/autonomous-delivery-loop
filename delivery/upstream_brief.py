@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import fcntl
 from hashlib import sha256
 import json
+import re
 from pathlib import Path
 from shutil import disk_usage
 
@@ -18,6 +19,7 @@ PASS = "agent-pass.json"
 
 def commands(command):
     brief = command("brief", "Local read. Summarize campaign evidence and pending work as JSON.")
+    brief.add_argument("--review-history", action="store_true", help="List recorded review findings and updates")
     brief.add_argument("--since", type=Path, help="Previous brief JSON instead of acknowledged versions")
     note = command("note", "Local write under lock. Save intent or result and log cleanup on results. "
                    "Use --dry-run for a read-only preview.")
@@ -27,6 +29,7 @@ def commands(command):
     note.add_argument("--dry-run", action="store_true", help="Compare choices without a checkpoint write")
     note.add_argument("--reason", required=True)
     note.add_argument("--wake", required=True)
+    note.add_argument("--review-file", type=Path, help="JSON array of findings for this PR result")
     note.add_argument("--result", help="Observed result or evidence reference. Omit to record intent.")
     note.add_argument("--cleanup", help="With --result, report scratch removed and space recovered or why none was eligible")
     note.add_argument("--try-next", help="One change to test on the next relevant pass")
@@ -199,6 +202,8 @@ def build(data, now, since=None):
         "campaign": campaign, "scope": scope, "cutoff": focus["review_at"], "observed_at": observed,
         "authorization": data["authorization"], "holds": sorted(holds), "intake": today if intake_due else None,
         "legacy_choice": legacy and legacy["id"], "options": options, "open_pr_owners": dict(waits),
+        "review_lessons": list(dict.fromkeys(
+            row["lesson"] for row in reversed(checkpoint.get("review_history", []))))[:5],
         "experiment": checkpoint.get("experiment"), "lessons": checkpoint.get("lessons", []),
         "reflect": "Test the experiment when relevant. Report --verdict with evidence in --result. "
                    "If an outcome suggests a better approach, propose one --try-next. Lessons are advisory.",
@@ -211,8 +216,43 @@ def build(data, now, since=None):
     }
 
 
+def review_rows(path, choice, data, at):
+    """Record operator-verified evidence without changing GitHub or closing work."""
+    rows = json.loads(path.read_text())
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("Expected review findings for a GitHub PR")
+    heads = {r["url"]: r.get("head") for r in data["queue"]["pull_requests"]}
+    fields = {"comment", "reviewed", "fix", "cause", "test", "ci", "lesson"}
+    for row in rows:
+        if (not isinstance(row, dict) or not fields <= row.keys()
+                or row.keys() - fields - {"reply", "status", "evidence"}
+                or not all(isinstance(v, str) and v.strip() for v in row.values())):
+            raise ValueError("Incomplete or unknown review fields")
+        pr = row["comment"].partition("#")[0]
+        if choice == "wait":
+            last = data["pass"].get("last") or {}
+            known = any(all(old[k] == row[k] for k in ("comment", "reviewed", "fix", "cause"))
+                        for old in data["pass"].get("review_history", []))
+            if not known and not (last.get("choice") == pr and last.get("result")):
+                raise ValueError("Only update known findings while waiting")
+        elif pr != choice:
+            raise ValueError("Comment belongs to a different PR")
+        link = re.compile(re.escape(pr) + r"#(?:discussion_r|issuecomment-|pullrequestreview-)[1-9]\d*")
+        status = row.get("status", "pending")
+        if (not all(link.fullmatch(row[k]) for k in ("comment", "reply", "evidence") if k in row)
+                or not all(re.fullmatch("[0-9a-f]{40}", row[k]) for k in ("reviewed", "fix"))
+                or row["fix"] != heads.get(pr) or row["reviewed"] == row["fix"]
+                or status not in ("pending", "approved", "resolved", "changes_requested")
+                or (status != "pending" and "evidence" not in row)
+                or (status in ("approved", "changes_requested") and "#pullrequestreview-" not in row["evidence"])):
+            raise ValueError("Check review links, observed fix revision and decision evidence")
+        yield dict(row, pr=pr, at=at, status=status)
+
+
 def run(args):
     if args.command == "brief":
+        if args.review_history:
+            return read(args.state / PASS, {}).get("review_history", [])
         since = json.loads(args.since.read_text()) if args.since else None
         return build(load(args.state), datetime.now(timezone.utc), since)
 
@@ -287,6 +327,12 @@ def prepare_note(args, snapshot):
     if args.result:
         record["cleanup"] = dict(report=args.cleanup.strip(), snapshot_free_bytes=snapshot.get("free_bytes"),
                                  free_bytes=current["free_bytes"])
+    if args.review_file:
+        if not args.result:
+            raise ValueError("Review evidence requires a result")
+        findings = list(review_rows(args.review_file, args.choice, data, record["at"]))
+        previous.setdefault("review_history", []).extend(findings)
+        record["review_count"] = len(findings)
     if args.verdict:
         trial = previous.pop("experiment", None)
         if not trial or trial != snapshot.get("experiment"):
