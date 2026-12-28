@@ -1,0 +1,93 @@
+"""Read-only activity hints for repeat intake. Never update cursors or authorize work."""
+import argparse
+from datetime import datetime
+import json
+from pathlib import Path
+import subprocess
+
+from .portfolio import rank
+from .upstream_holds import hold_keys
+
+
+def partition(focus, ledger, holds, proposals=None):
+    proposals = proposals or {}
+    scope = [row["repository"] for row in focus["repositories"]]
+    if sorted(scope) != sorted(ledger):
+        raise ValueError("Coverage and focus disagree")
+    groups = {"represented": [], "recheck": [], "discovery": []}
+    for repo in sorted(scope, key=lambda name: ledger[name]["cursor"]):
+        row = ledger[repo]
+        records = (proposals.get(key, {}) for key in row["proposals"].split())
+        if {repo.casefold(), repo.split("/")[0].casefold()} & holds:
+            group = "recheck"
+        elif row["open_prs"] or row["verified_window_merges"] or any(
+            entry.get("repository") != repo or entry.get("state") not in {"candidate", "dropped"}
+            for entry in records
+        ):
+            group = "represented"
+        elif row.get("publication_gate") or row.get("next_owner") != "ADL":
+            group = "recheck"
+        else:
+            group = "discovery"
+        groups[group].append(repo)
+    return groups
+
+
+def query(repos):
+    fields = []
+    for index, repo in enumerate(repos):
+        org, name = map(json.dumps, repo.split("/"))
+        fields.append(f'r{index}:repository(owner:{org},name:{name})' + """{
+          nameWithOwner
+          issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt url}}
+          pullRequests(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt url}}
+        }""")
+    return "query {" + " ".join(fields) + "}"
+
+
+def changes(repos, ledger, response):
+    if response.get("errors"):
+        raise ValueError("Incomplete activity query")
+    result = {}
+    for index, repo in enumerate(repos):
+        source = response["data"][f"r{index}"]
+        if not source or source["nameWithOwner"].casefold() != repo.casefold():
+            raise ValueError(f"Missing or renamed repository: {repo}")
+        since = datetime.fromisoformat(ledger[repo]["cursor"]).replace(microsecond=0)
+        result[repo] = {kind: row for kind in ("issues", "pullRequests")
+                        for row in source[kind]["nodes"]
+                        if datetime.fromisoformat(row["updatedAt"]) >= since}
+    return result
+
+
+def fetch(repos, ledger):
+    activity = {}
+    for start in range(0, len(repos), 20):
+        batch = repos[start:start + 20]
+        raw = subprocess.check_output(["gh", "api", "graphql", "-f", "query=" + query(batch)])
+        activity.update(changes(batch, ledger, json.loads(raw)))
+    return activity
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("state", type=Path)
+    args = parser.parse_args()
+    ledger = json.loads((args.state / "coverage.json").read_text())
+    focus = json.loads((args.state / "focus.json").read_text())
+    holds = json.loads((args.state / "engagement-holds.json").read_text())
+    path = args.state / "proposals.json"
+    proposals = json.loads(path.read_text()) if path.exists() else {}
+    groups = partition(focus, ledger, hold_keys(holds), proposals)
+    repos = groups.pop("discovery")
+    config = args.state / "portfolio.json"
+    if config.exists():
+        queues = rank(focus, ledger, hold_keys(holds), json.loads(config.read_text()))
+        eligible = [r["repository"] for r in queues["discovery"]]
+        groups["recheck"].extend(r for r in repos if r not in eligible)
+        repos = [r for r in eligible if r in repos]
+    print(json.dumps(dict(**groups, activity=fetch(repos, ledger)), indent=2))
+
+
+if __name__ == "__main__":
+    main()

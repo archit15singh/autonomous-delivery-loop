@@ -62,6 +62,20 @@ class BriefTests(unittest.TestCase):
         return self.cli("note", choice, "--snapshot", self.state / "seen", "--reason", "Evidence",
                         "--wake", "New feedback", *args, fails=fails)
 
+    def test_portfolio_only_adds_advice_without_changing_options(self):
+        base = self.snapshot()
+        write(self.state / "portfolio.json", {"repositories": {"team/repo": dict(
+            lane="discovery", reason="Check issues", ratings=dict(reputation=4, ai_infrastructure=3))}})
+        write(self.state / "coverage.json", {"team/repo": dict(cursor="2026-01-01", next_owner="ADL")})
+        current = self.snapshot()
+        self.assertEqual(current["options"], base["options"])
+        self.assertEqual(current["portfolio"]["research"][0]["score"], 35)
+        write(self.state / "coverage.json", {"team/repo": dict(cursor="2026-01-01", next_owner="human")})
+        self.assertIn("stale", self.note("intake", fails=True))
+        self.snapshot()
+        self.note("intake")
+        self.assertFalse(self.snapshot()["portfolio"]["research"])
+
     def test_experiment_survives_unrelated_pass_and_requires_evidence(self):
         first = self.snapshot()
         result = ("--result", "Base failed too", "--cleanup", "No scratch")

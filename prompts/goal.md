@@ -4,6 +4,16 @@ Advance verified contributions in the active campaign. Resolve actionable PR
 feedback and pursue qualified new issues while existing work waits. Optimize
 for meaningful, reproducible improvements that maintainers can merge.
 
+Prioritize actionable PR feedback, fixable CI and ready handoffs. For new
+work follow [portfolio selection](../docs/portfolio.md) when configured.
+Give priority to NVIDIA, OpenAI and Anthropic and high-impact AI infrastructure.
+Compare reputation (25%), AI infrastructure relevance (25%), technical depth
+(20%), acceptance evidence (15%), responsiveness (10%) and reproducibility
+(5%). Require real maintainer need and project eligibility before selection.
+Keep human review and watchlist work separate. Report verified merges by
+organization, domain and repository, plus coverage, mix and concentration.
+Never trade contribution quality or operator limits for a metric.
+
 Follow [the loop](loop.md) until the campaign review deadline or verified
 completion of all scoped work. Read the current scope and deadline from
 `focus.json`, permissions from `authorization.md` and exclusions from current

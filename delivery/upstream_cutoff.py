@@ -9,6 +9,12 @@ from .upstream_next import read, write
 
 
 def search(query):
+    # Keep large campaigns within GitHub query limits. Apply the
+    # exact repository allowlist locally after verifying every author page.
+    terms = query.split()
+    scope = {t[5:].casefold() for t in terms if t.startswith("repo:")}
+    if len(scope) > 10:
+        query = " ".join(t for t in terms if not t.startswith("repo:"))
     args = ["api", "-X", "GET", "search/issues", "-f", f"q={query}", "-F", "per_page=100"]
     first = gh_json(*args)
     count = first["total_count"]
@@ -20,6 +26,9 @@ def search(query):
     rows = {row["html_url"]: row for p in pages for row in p["items"]}
     if len(rows) != count or any(p["incomplete_results"] or p["total_count"] != count for p in pages):
         raise ValueError("GitHub search changed or was incomplete. Reconcile again.")
+    if len(scope) > 10:
+        return [r for r in rows.values()
+                if r["repository_url"].split("/repos/", 1)[1].casefold() in scope]
     return rows.values()
 
 
