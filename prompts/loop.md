@@ -10,6 +10,8 @@ A pause or lost claim ends your authority immediately.
    warnings, scan freshness, pending intent and unfinished receipts. Reconcile
    uncertain writes with GitHub before retrying. Verify running jobs by handle.
    Resume a pending choice before selecting another.
+   If campaign status lists a pending GPU job, [check its exact version](../docs/gpu-testing.md)
+   and collect completed evidence before resubmission. Keep doing independent work.
 2. **Choose.** Refresh stale observations. Pick the most useful eligible action,
    considering current steering, changed evidence and lessons. Record intent
    and a one-sentence reason using [the pass commands](../docs/ci-follow-up.md#let-codex-choose-a-local-investigation).
@@ -23,6 +25,7 @@ A pause or lost claim ends your authority immediately.
    issue, score and reason, including any override. Rotate through uncovered
    projects. Report progress from a fresh audit at handoff and cutoff.
 3. **Verify.** Reproduce on the current base and test the exact candidate.
+   For CUDA-only ML tests, check free quota and the GPU guide before submission.
    Immediately before any external action, recheck ownership, authorization,
    holds, cutoff, live revision, contribution limits and relevant cooldowns.
    Use only [the guarded branch update](../docs/autonomous-campaign.md#update-a-verified-fork-branch)
