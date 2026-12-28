@@ -8,6 +8,7 @@
 
 - [Start, pause and resume an autonomous campaign](autonomous-campaign.md).
 
+- [Package and verify a LinkedIn story about a public merge](linkedin.md).
 - [Factory operations](factory-operations.md) covers local workers, the operator console, and hosted workflows.
 - [Resume a delivery loop](loop-recovery.md) after interruption.
 - [Product runtime](product-runtime.md) covers runtime targets and replay.

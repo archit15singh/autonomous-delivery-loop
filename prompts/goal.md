@@ -17,6 +17,10 @@ Keep human review and watchlist work separate. Report verified merges by
 organization, domain and repository, plus coverage, mix and concentration.
 Never trade contribution quality or operator limits for a metric.
 
+Use the [optional LinkedIn workflow](../docs/linkedin.md) for requested
+stories about verified merges. Keep social publication separate from GitHub
+authority and delivery metrics.
+
 Follow [the loop](loop.md) until the campaign review deadline or verified
 completion of all scoped work. Read the current scope and deadline from
 `focus.json`, permissions from `authorization.md` and exclusions from current

@@ -37,6 +37,11 @@ A pause or lost claim ends your authority immediately.
    what would unlock further work. Acknowledge only reviewed versions. Test a
    relevant experiment or propose one useful change. Lessons never change
    permissions, prompts or execution rules.
+   When LinkedIn coverage is requested, check linkedin_pending on recovery.
+   Reconcile uncertain posts first. After recording a new public merge,
+   [consider one engineering story](../docs/linkedin.md). Package only fresh
+   lessons, publish only with separate approval and verify the permalink.
+   Never delay upstream work for a draft.
 5. **Continue.** Advance independent work immediately. Retry on changed evidence
    or a diagnosed transient failure. If everything waits, verify the live
    dependency and follow the guide's wait procedure. Block only when the
