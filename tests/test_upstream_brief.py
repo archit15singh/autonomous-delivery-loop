@@ -96,6 +96,22 @@ class BriefTests(unittest.TestCase):
         self.assertEqual([r["status"] for r in self.cli("brief", "--review-history")],
                          ["pending", "approved"])
 
+        # A later push must not erase the revision a reviewer resolved.
+        self.row["head"] = self.path["head"] = "c" * 40
+        self.save()
+        self.snapshot()
+        decision = dict(trace, status="resolved", evidence=trace["comment"])
+        for bad in (trace, dict(decision, fix="d" * 40), dict(decision, cause="Other bug"),
+                    dict(decision, reviewed="e" * 40), dict(decision, evidence="elsewhere")):
+            write(path, [bad])
+            self.note("wait", *result, fails=True)
+        write(path, [decision])
+        self.note("wait", *result)
+        history = self.cli("brief", "--review-history")
+        self.assertEqual([(r["status"], r["fix"]) for r in history],
+                         [(status, trace["fix"]) for status in ("pending", "approved", "resolved")])
+        self.assertEqual(self.snapshot()["items"][PR]["head"], "c" * 40)
+
     def test_factory_portfolio_report_is_not_a_ranking_config(self):
         write(self.state / "portfolio.json", {"counts": {}, "prs": [], "scorecard": {}})
         self.assertNotIn("portfolio", self.snapshot())

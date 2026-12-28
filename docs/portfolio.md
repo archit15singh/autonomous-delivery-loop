@@ -166,7 +166,9 @@ Check the comment, tests, exact pushed head and CI directly. Omit reply
 when none was sent. Status defaults to pending. Append an updated row on
 new evidence. If the PR stopped being actionable after a push, use `note wait`
 to attach findings to the immediately preceding PR result or update an
-existing finding with the same comment, cause and revisions.
+existing finding with the same comment, cause and revisions. A later decision
+can reference that recorded fix after another push. Keep the original fix SHA.
+New findings and pending updates still require the observed PR head.
 For approved, changes_requested or resolved include evidence
 with the same PR's review or thread permalink. Check the reviewer, decision
 and revision live. An outdated thread or green build cannot prove acceptance.

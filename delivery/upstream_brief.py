@@ -229,6 +229,7 @@ def review_rows(path, choice, data, at):
                 or not all(isinstance(v, str) and v.strip() for v in row.values())):
             raise ValueError("Incomplete or unknown review fields")
         pr = row["comment"].partition("#")[0]
+        known = False
         if choice == "wait":
             last = data["pass"].get("last") or {}
             known = any(all(old[k] == row[k] for k in ("comment", "reviewed", "fix", "cause"))
@@ -241,7 +242,8 @@ def review_rows(path, choice, data, at):
         status = row.get("status", "pending")
         if (not all(link.fullmatch(row[k]) for k in ("comment", "reply", "evidence") if k in row)
                 or not all(re.fullmatch("[0-9a-f]{40}", row[k]) for k in ("reviewed", "fix"))
-                or row["fix"] != heads.get(pr) or row["reviewed"] == row["fix"]
+                or row["reviewed"] == row["fix"]
+                or (row["fix"] != heads.get(pr) and not (known and status != "pending"))
                 or status not in ("pending", "approved", "resolved", "changes_requested")
                 or (status != "pending" and "evidence" not in row)
                 or (status in ("approved", "changes_requested") and "#pullrequestreview-" not in row["evidence"])):
