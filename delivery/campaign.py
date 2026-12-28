@@ -116,6 +116,8 @@ def view(state, control):
     result = {k: v for k, v in control.items() if k not in ("run_id", "signal", "ticket", "authority")}
     result.update(state=str(state), host_status="unknown")
     try:
+        result["linkedin_pending"] = [url for url, entry in read(state / "linkedin.json", {}).items()
+                                      if not entry.get("permalink")]
         result["gpu"] = read(state / "gpu/current.json", None)
         report = build(load(state), datetime.now(timezone.utc))
         result["audit_only"] = datetime.now(timezone.utc) >= datetime.fromisoformat(report["cutoff"])
