@@ -38,6 +38,8 @@ if sys.argv[1:3] == ["pr", "view"] and sys.argv[3] == "1":
                       "mergedAt": "2026-11-21T12:00:00Z"}))
 elif sys.argv[1:3] == ["api", "graphql"]:
     print(json.dumps({"data": {"r0": {"stargazerCount": 20}}}))
+elif sys.argv[1:5] == ["api", "-X", "GET", "search/issues"]:
+    print(json.dumps({"items": [], "total_count": 0, "incomplete_results": False}))
 else:
     sys.stderr.write("HTTP 429 rate limit exceeded")
     sys.exit(1)
@@ -105,3 +107,13 @@ else:
         self.assertEqual(configured.returncode, 0, configured.stderr)
         (receipt,) = self.read("autonomous-loop-receipts.json").values()
         self.assertEqual(receipt["result"]["outcome"], "no_candidate")
+
+    def test_campaign_monitor_writes_merge_paths_after_refresh(self):
+        self.write("focus.json", {"author": "example", "started_at": "2026-11-21T00:00:00Z",
+                                  "review_at": "2099-01-01T00:00:00Z",
+                                  "repositories": [{"repository": "example/repo"}]})
+        result = self.monitor()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = self.read("merge-paths.json")
+        self.assertEqual(report["queue_observed_at"], self.read("queue.json")["observed_at"])
+        self.assertEqual((report["targets"], report["errors"], report["discovery_error"]), (0, [], None))

@@ -132,6 +132,17 @@ class BriefTests(unittest.TestCase):
         self.note("intake")
         self.assertFalse(self.snapshot()["portfolio"]["research"])
 
+    def test_publication_gap_is_visible_until_observer_catches_up(self):
+        proposal = self.data["proposals"][IDEA]
+        proposal.update(state="published", pr=PR + "9")
+        self.save()
+        brief = self.snapshot()
+        self.assertEqual(brief["awaiting_observation"], [PR + "9"])
+        self.assertNotIn(PR + "9", brief["options"])
+        proposal["pr"] = PR
+        self.save()
+        self.assertEqual(self.snapshot()["awaiting_observation"], [])
+
     def test_experiment_survives_unrelated_pass_and_requires_evidence(self):
         first = self.snapshot()
         result = ("--result", "Base failed too", "--cleanup", "No scratch")
@@ -330,6 +341,17 @@ class BriefTests(unittest.TestCase):
             data["queue"]["pull_requests"][0]["checks"] = []
             data["queue"]["pull_requests"][0]["base"] = "other"
             self.assertEqual(build(data, later, first)["changed"], [PR])
+
+    def test_scan_cache_is_context_only(self):
+        data = load(self.state)
+        before = build(data, self.now)
+        self.assertIsNone(before["scan_cached_merges"])
+        for count in (0, 1):
+            data["queue-scan-health"]["cached_merges"] = count
+            after = build(data, self.now)
+            self.assertEqual(after, dict(before, scan_cached_merges=count))
+        data["queue-scan-health"]["exit"] = 1
+        self.assertIsNone(build(data, self.now)["scan_cached_merges"])
 
     def test_stale_partial_missing_reports_and_cutoff(self):
         data = load(self.state)

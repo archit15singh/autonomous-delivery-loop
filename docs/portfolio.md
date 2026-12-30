@@ -7,7 +7,7 @@ govern every action. Keep campaign data under the local state directory.
 
 ## Set up the roster
 
-For a 250-target campaign keep the approved 100 and add 150 distinct projects
+For a 500-target campaign keep the approved 250 and add 250 distinct projects
 only when the operator has approved that scope. Preserve earlier coverage,
 receipts, holds and deadlines. Use the same exact owner/repository names in
 focus.json, coverage.json and intake-priorities.json. Never add a target from a score.
@@ -57,6 +57,34 @@ Keep the factory report in portfolio.json separate from these inputs.
   "work_depths": {"https://github.com/team/runtime/pull/7": 4}
 }
 ```
+
+## Operating tiers
+
+Set the top-level `tier_sizes` in intake-priorities.json to `[50, 200, 250]`.
+Every repository belongs to one tier. The first 50 get focused investigation.
+The next 200 combine ongoing PR follow-up and discovery. Monitor the remaining
+250 for changes in need, policy or contributor ownership. Review actionable
+PRs in any tier first. A tier never removes a hold or grants publication rights.
+
+Run the portfolio again after evidence changes. The strongest qualified
+issue per repository comes first, then repository scores. For equal discovery scores, prefer groups named in the optional
+`preferred_organizations` list (exact profile organization names), then more
+outside merges in a comparable sample, then older cursors. Use the same
+sample size and date window for every cohort. Keep company preferences
+out of issue scores and historical priority classifications. Keep open PRs in the second tier where possible. Activity includes
+unrepresented discovery projects across all tiers. The `monitor` list marks
+the tier 3 subset. Check represented and gated rows separately. When a
+monitored project gains an invitation, verify it and record the full
+issue assessment. A qualifying score promotes the project on the next pass.
+Save the old and new ranks with the decision. Avoid treating a sampled fork
+as proof of independent authorship or a lack of flagged files as permission.
+
+The December allocation uses `portfolio_domain` for reporting. Retain old
+domain labels and priorities for historical comparisons. Verify 100 AI
+inference and training projects, 80 agent, SDK and evaluation projects,
+60 GPU and compiler projects, 75 distributed systems and cloud projects,
+60 database and data engineering projects, 75 language and developer tool
+projects and 50 general engineering projects.
 
 ## Run each pass
 
@@ -177,3 +205,40 @@ Run `python3 -B -m delivery.upstream_next "$state" brief --review-history`
 to list the full local history in order. The ordinary brief shows the five
 latest distinct lessons. These records preserve observations under the
 existing checkpoint lock. They do not contact GitHub or acknowledge work.
+
+## Repeat intake and pacing
+
+Use a fresh complete observer pass before selecting or opening new work.
+The brief, activity scan and portfolio use the existing queue, discussions,
+merged learning and review history. Old queues without creation times need
+one refresh. No background service is required.
+
+- For PRs at least 72 hours old, score the share of observed open PRs with
+  a maintainer response by hour 72 and externally merged PRs merged by hour
+  72. Use recorded feedback times. Edits can make responses look late.
+  Exclude unmerged closures and incomplete discussions from this estimate.
+  A late merge with early feedback can be undercounted. This is a selection
+  signal, not an acceptance rate. At two samples it replaces the manual
+  responsiveness rating, rounded to the nearest point out of five.
+- Two open PRs each at least 72 hours old without human feedback place a
+  discovery repository in cooldown until the count falls. Follow all
+  existing PRs normally. Compare recent reviewed merges at equal scores.
+  Two or more give preference. Preserve issue depth bands. Within each band
+  prefer implementation and testing leads with a verified failing test
+  or regression command in the issue's optional test_evidence field.
+- When next_opening is set, defer new submissions until that instant.
+  Refresh first. This spreads bursts after two openings in a rolling hour.
+  Continue research, reviews and testing. Stricter project limits still win.
+- Inspect history.needs_review links before repeating a closed approach.
+  Record the verified reason, evidence link and next action as a short
+  string keyed by PR URL under rejections in intake-priorities.json.
+  Keep unexplained closures unknown. Read history.lessons on the next
+  visit. Never infer a rejection reason from closure alone.
+
+For longer follow-up run
+`python3 -B -m delivery.survival "$state/cutoff-github.json"` read-only
+when authorized. At 30, 60 and 90 days this compares the merge with the
+historical base branch tip by commit date. Unchanged paths support file-level
+survival. Touched paths need inspection for edits or reverts. Missing,
+diverged and potentially truncated evidence stays unknown. Exclude immature
+milestones. A campaign cutoff never grants a later run.

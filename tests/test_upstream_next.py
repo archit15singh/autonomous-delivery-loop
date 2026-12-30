@@ -1,6 +1,7 @@
 from argparse import Namespace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import json
 import unittest
 from unittest.mock import patch
 
@@ -51,6 +52,35 @@ class NextStepTests(unittest.TestCase):
         self.assertEqual(saved["state"], "qualified")
         self.assertEqual(coverage.call_count, 2)
         coverage.assert_called_with(issue, reviewed_non_fixes=[rollback])
+
+    @patch("delivery.work_intake.gh_json")
+    def test_tracking_issue_followup_needs_verified_partial_merge(self, github):
+        from tests.test_work_intake import ISSUE, PR, reference, response
+        args = dict(id="proposal:second", status="candidate", repository="example/repo",
+                    issue=ISSUE, evidence="Separate operator still retains values", pr=None)
+        with TemporaryDirectory() as root:
+            state = Path(root)
+            path = state / "proposals.json"
+            path.write_text(json.dumps({"proposal:first": {
+                "issue": ISSUE, "state": "published", "pr": PR}}))
+            with self.assertRaisesRegex(ValueError, "already has a proposal"):
+                record(state, Namespace(**args), "first")
+            args["reviewed_reference"] = [PR]
+            for blocked in (response(), response(refs=[reference("OPEN")]),
+                            response(linked=[{"url": PR, "state": "MERGED"}]),
+                            response(refs=[reference("MERGED")], more_links=True)):
+                github.return_value = blocked
+                with self.assertRaisesRegex(ValueError, "coverage blocks"):
+                    record(state, Namespace(**args), "blocked")
+                self.assertNotIn(args["id"], read(path, {}))
+            github.return_value = response(refs=[reference("MERGED")])
+            record(state, Namespace(**args), "verified")
+            saved = read(path, {})
+            self.assertEqual(saved["proposal:first"]["pr"], PR)
+            self.assertEqual(saved[args["id"]]["reviewed_non_fixes"], [PR])
+            args["id"] = "proposal:third"
+            with self.assertRaisesRegex(ValueError, "already has a proposal"):
+                record(state, Namespace(**args), "duplicate")
 
     def test_deferred_proposal_yields_until_its_next_transition(self):
         board = {"pull_requests": [], "focus": {"repositories": [{"repository": "example/repo"}]}}

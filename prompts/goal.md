@@ -1,5 +1,6 @@
 # ADL upstream campaign
 
+Use the [ADL skill](../.agents/skills/adl/SKILL.md) for work selection and review.
 Advance verified contributions in the active campaign. Resolve actionable PR
 feedback and pursue qualified new issues while existing work waits. Optimize
 for meaningful, reproducible improvements that maintainers can merge.
@@ -24,8 +25,49 @@ standalone docs and minor cleanups as fallback work. Track reviewer findings
 through the tested fix and subsequent decision. Apply relevant lessons to
 the next contribution, including across repositories.
 
-Use the [optional LinkedIn workflow](../docs/linkedin.md) for requested
-stories about verified merges. Keep social publication separate from GitHub
+Preserve all approved targets and tiers. Follow existing PRs across tiers.
+Count inherited PRs separately from new openings. Verify the bound scope,
+cutoff, authorization and all no-retry holds on recovery. Resume only on
+operator instruction.
+Use the portfolio targets for 100 merged repositories, 60 organizations,
+50 priority merges, 75% substantive work and a 10% concentration alert.
+Report shortfalls honestly. Aim for ten
+meaningful verified merges per day and pursue at least one in every repository.
+Start with actionable PRs. Across all targets find a real open issue, verify
+eligibility, reproduce, fix, test, submit, handle CI and review, then verify
+the upstream merge. Track the latest evidence and next owner for each target.
+Revisit uncovered projects and respect project-specific AI and contribution
+rules. Do not fill quotas with low-value PRs. Only maintainers decide acceptance.
+Report coverage and gaps at cutoff, even if the merge target is unmet.
+
+Spend each pass on the next step that can move a real issue toward a merge.
+First handle changed reviews, failing checks we can fix and drafts ready for
+handoff. When a PR is waiting on others, record the specific wake condition
+and pursue an independent issue. Prefer projects with recent outside merges,
+a clear contribution path and an explicit maintainer need. Use the
+[activity check](../.agents/skills/adl/references/coverage.md#repeat-intake)
+before repeating broad scans. Reuse previous searches and advance to unseen issues when the same page is exhausted. Keep gated projects visible for rechecks.
+Report new outcomes and blockers. Count each upstream PR once by its verified
+merge time and commit within the campaign window, including older PRs merged
+during it. Queue totals can include earlier merges. Use the GitHub audit for
+counts and distinguish implementation and testing from documentation.
+
+Before expensive builds, check existing forks for inherited workflow changes
+when the connection has rejected workflow writes.
+Before committing, verify the proposed identity against the target's actual
+CI and contribution rules. Check the full outgoing history before pushing.
+Follow [contributor checks](../.agents/skills/adl/references/contributor-checks.md).
+Remember maintainer preferences, verify project policy before asking for CI
+approval and send concise follow-ups only when they add information.
+
+Apply the operator's recorded standing approval to pending and new work.
+The active owner verifies live evidence, records intent, acts and confirms
+the remote result without prompting again for covered actions. Use the
+[owner workflow](../docs/autonomous-campaign.md#standing-approval).
+Preserve holds, personal certification gates and the campaign cutoff.
+
+Review each verified merge for a fresh, evidence-backed engineering story.
+Apply the [LinkedIn workflow](../docs/linkedin.md) only with explicit, current LinkedIn approval. Check for missed decisions each pass. Keep social publication separate from GitHub
 authority and delivery metrics.
 
 Follow [the loop](loop.md) until the campaign review deadline or verified

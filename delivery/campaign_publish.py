@@ -26,11 +26,11 @@ def preview(state):
     match = PR_URL.fullmatch(subject)
     if (not match or intent.get("result") or not FULL_REVISION.fullmatch(intent.get("head") or "")
             or intent["head"] != item.get("head") or intent["version"] != brief["versions"].get(subject)
-            or item.get("held") or item.get("feedback_status") or brief["warnings"] or brief["unfinished"]):
+            or subject in brief["decisions"] or item.get("held") or item.get("feedback_status") or brief["warnings"] or brief["unfinished"]):
         raise ValueError("Need a pending PR intent with current, uninterrupted evidence")
 
     report = project({**data["queue"], "focus": data["focus"]}, data["proposals"], data["next-steps"],
-                     now.isoformat(), brief["holds"], data["next-step-deferrals"])
+                     now.isoformat(), brief["holds"], data["next-step-deferrals"], managed=True)
     policy = read(state / "autonomous-loop-policy.json", {})
     actions = plan(state, policy, report, data["receipts"])
     action = next((a for a in actions if a["id"] == subject and a["action"] == "publish"

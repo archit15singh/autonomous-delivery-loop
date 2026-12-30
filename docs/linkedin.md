@@ -56,10 +56,10 @@ Keep the source URL with the package. A separate comment needs its own grant.
 python3 -B -m delivery.linkedin "$draft" preview
 ```
 
-Show the exact copy, images, alt text, profile, public audience and fingerprint
-for approval. Continue independent delivery work while waiting. GitHub approval
-does not authorize LinkedIn. Only proceed with explicit approval for this
-package. The approval argument records a reference to the operator decision.
+Use standing approval only if the current bound grant explicitly covers
+the package. Otherwise show the exact preview and seek specific approval.
+Check copy, images, alt text, audience, profile and fingerprint. Continue independent delivery work while waiting. GitHub approval
+does not authorize LinkedIn. Only proceed within the current grant. The approval argument records a reference to the operator decision.
 It cannot establish consent by itself. Changes require another preview.
 
 1. Recheck campaign authorization, holds, owner, deadline, account, current

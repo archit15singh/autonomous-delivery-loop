@@ -26,7 +26,7 @@ def repository_reputation(roster):
     return result
 
 
-def build_queue(board, roster, priorities, learning, holds, previous, reputation, focus=None):
+def build_queue(board, roster, priorities, learning, holds, previous, reputation, focus=None, *, managed=False):
     indexed = {row["url"]: row for row in board}
     if set(indexed) != set(roster) or len(indexed) != len(board):
         raise ValueError("Expected exactly one current board entry per frozen PR")
@@ -37,26 +37,28 @@ def build_queue(board, roster, priorities, learning, holds, previous, reputation
         row = indexed[url]
         repo = PR_URL.fullmatch(url)[1]
         key = repo.casefold()
-        priority = priorities.get(key, {})
-        learned = evidence.get(key, {})
-        stars = reputation.get(key, 0)
-        career = int(priority.get("career") or 3)
-        depth = int(priority.get("depth") or 3)
-        roi = int(priority.get("estimated_roi") or 0)
-        reviewed = learned.get("recent_reviewed_merges", 0)
-        score = round(4 * career + 3 * depth + 5 * log10(stars + 1) + 2 * min(reviewed, 5), 2)
         record = {
             "url": url, "repository": repo, "title": row.get("title"), "head": row.get("head"),
             "state": row.get("state"), "ci_action": row.get("action"),
             "base": (row.get("review") or {}).get("base_tip"),
             "updated_at": row.get("updated_at"),
+            "created_at": row.get("created_at"),
+            "merged_at": row.get("merged_at"), "merged_by": row.get("merged_by"),
             "review": row.get("review", {}),
             "checks": row.get("signals", []),
             "merge_commit": row.get("merge_commit"),
-            "priority": {"score": score, "stars": stars, "career": career, "depth": depth,
-                         "has_manual_rating": bool(priority), "roi": roi,
-                         "recent_reviewed_merges": reviewed},
         }
+        if not managed:
+            priority = priorities.get(key, {})
+            learned = evidence.get(key, {})
+            stars = reputation.get(key, 0)
+            career = int(priority.get("career") or 3)
+            depth = int(priority.get("depth") or 3)
+            roi = int(priority.get("estimated_roi") or 0)
+            reviewed = learned.get("recent_reviewed_merges", 0)
+            score = round(4 * career + 3 * depth + 5 * log10(stars + 1) + 2 * min(reviewed, 5), 2)
+            record["priority"] = dict(score=score, stars=stars, career=career, depth=depth,
+                                      has_manual_rating=bool(priority), roi=roi, recent_reviewed_merges=reviewed)
         if row.get("state") in {"MERGED", "CLOSED"}:
             record.update(tier="terminal", reason=row["state"])
         elif {url.casefold(), key, key.split("/")[0]} & holds:
@@ -64,6 +66,8 @@ def build_queue(board, roster, priorities, learning, holds, previous, reputation
         elif (row.get("state") != "OPEN" or row.get("action") == "lookup_failed"
                 or record["review"].get("action") == "lookup_failed"):
             raise ValueError(f"Refresh incomplete PR evidence before re-ranking: {url}")
+        elif managed:
+            record.update(tier="tracked", reason="Open PR. Consult the campaign brief.")
         else:
             candidates.append(record)
             continue
@@ -112,15 +116,18 @@ def refresh_queue(args):
     previous = json.loads(args.output.read_text()) if args.output.exists() else {}
     holds = hold_keys(json.loads(args.holds.read_text()))
     holds.update(url.casefold() for url in args.hold_pr)
-    with args.priorities.open() as file:
-        priorities = {row["repository"].casefold(): row for row in csv.DictReader(file, delimiter="\t")}
+    managed = (args.output.parent / "campaign.json").exists()
+    priorities = {}
+    if not managed:
+        with args.priorities.open() as file:
+            priorities = {row["repository"].casefold(): row for row in csv.DictReader(file, delimiter="\t")}
     roster = list(dict.fromkeys(args.roster.read_text().split()))
     if not roster or any(not PR_URL.fullmatch(url) for url in roster):
         raise ValueError("Expected a nonempty roster of GitHub PR URLs")
     focus = json.loads(args.focus.read_text()) if args.focus else None
     report = build_queue(json.loads(args.board.read_text()), roster,
                          priorities, json.loads(args.learning.read_text()), holds, previous,
-                         repository_reputation(roster), focus)
+                         {} if managed else repository_reputation(roster), focus, managed=managed)
     if report["changes"]:
         history = args.output.parent / "queue-history"
         history.mkdir(parents=True, exist_ok=True)

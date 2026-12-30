@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 
+from .responsiveness import next_opening, signals
 from .upstream_holds import hold_keys
 from .work_intake import ISSUE_URL
 
@@ -39,7 +40,8 @@ def priority(kind, depth):
     return "substantial" if depth >= 4 else "standard"
 
 
-def rank(focus, ledger, holds, portfolio):
+def rank(focus, ledger, holds, portfolio, evidence=None):
+    evidence = evidence or {}
     scope = [entry["repository"] for entry in focus["repositories"]]
     profiles = portfolio["repositories"]
     if (len(set(map(str.casefold, scope))) != len(scope)
@@ -61,7 +63,13 @@ def rank(focus, ledger, holds, portfolio):
             lane, reason = "human_review", row["publication_gate"]
         elif lane == "discovery" and row.get("next_owner") != "ADL":
             lane, reason = "watchlist", row.get("next_action") or "Await owner"
-        queues[lane].append(dict(repository=repo, score=score(ratings), reason=reason))
+        facts = evidence.get(repo.casefold(), {})
+        if lane == "discovery" and facts.get("unanswered", 0) >= 2:
+            lane, reason = "cooldown", "Two or more unanswered PRs aged at least 72 hours"
+        record = dict(repository=repo, score=score(ratings), reason=reason)
+        if facts:
+            record["history"] = facts
+        queues.setdefault(lane, []).append(record)
     allowed = {r["repository"] for r in queues["discovery"]}
     for url, lead in portfolio.get("issues", {}).items():
         match = ISSUE_URL.fullmatch(url)
@@ -74,6 +82,9 @@ def rank(focus, ledger, holds, portfolio):
         if (lead["ratings"].keys() & profiles[repo]["ratings"].keys()
                 or ratings.keys() != WEIGHTS.keys() or not lead["evidence"].strip()):
             raise ValueError(f"Need a complete evidence-backed assessment for {url}")
+        facts = evidence.get(repo.casefold(), {})
+        if facts.get("response_percent") is not None and facts.get("sampled", 0) >= 2:
+            ratings["responsiveness"] = round(facts["response_percent"] / 20)
         points = score(ratings)
         if ratings["depth"] and ratings["acceptance"] and ratings["reproducibility"]:
             kind = lead.get("work_type", "unclassified")
@@ -81,14 +92,62 @@ def rank(focus, ledger, holds, portfolio):
                 raise ValueError(f"Unknown work type for {url}")
             queues["autonomous"].append(dict(
                 repository=repo, issue=url, score=points, ratings=ratings, evidence=lead["evidence"],
+                history=facts, test_evidence=lead.get("test_evidence", "").strip(),
                 work_type=kind, priority=priority(kind, ratings["depth"])))
     for rows in queues.values():
         rows.sort(key=lambda r: (-r["score"], cursor(ledger[r["repository"]]),
                                  r["repository"], r.get("issue", "")))
     # Stable sort preserves the six-factor score and rotation within each band.
     bands = ("substantial", "standard", "fallback")
-    queues["autonomous"].sort(key=lambda row: bands.index(row["priority"]))
+
+    def preference(row):
+        facts = row.get("history", {})
+        response = facts.get("response_percent")
+        return (bands.index(row.get("priority", "standard")),
+                not (row.get("work_type") in ("implementation", "testing") and bool(row.get("test_evidence"))),
+                -row["score"], facts.get("reviewed_merges", 0) < 2,
+                -(response if response is not None and facts.get("sampled", 0) >= 2 else 50))
+
+    for lane in ("discovery", "autonomous"):
+        queues[lane].sort(key=preference)
+    if "tier_sizes" in portfolio:
+        assign_tiers(queues, portfolio["tier_sizes"], profiles, ledger,
+                     portfolio.get("preferred_organizations", []))
     return queues
+
+
+def assign_tiers(queues, sizes, profiles, ledger, preferred=()):
+    """Reserve active slots for qualified leads, then open discovery. Never change gates."""
+    if (not isinstance(sizes, list) or len(sizes) != 3
+            or any(type(n) is not int or n <= 0 for n in sizes)
+            or sum(sizes) != len(profiles)):
+        raise ValueError("Three positive tier sizes must cover the entire portfolio")
+    # The first lead per repository has its strongest evidence-backed score.
+    order = dict.fromkeys(row["repository"] for row in queues["autonomous"])
+    if not isinstance(preferred, (list, tuple)) or not all(isinstance(x, str) for x in preferred):
+        raise ValueError("Expected a list of preferred organization names")
+    # Stable sort retains cursor order when both tie-breakers match.
+    discovery = sorted(queues["discovery"], key=lambda row: (
+        -row["score"], row.get("history", {}).get("reviewed_merges", 0) < 2,
+        profiles[row["repository"]].get("organization") not in preferred,
+        -profiles[row["repository"]].get("outside_merges_sampled", 0)))
+    order.update(dict.fromkeys(row["repository"] for row in discovery))
+    priority = list(order)[:sizes[0]]
+    # Keep existing PR follow-up in the active pool even when new intake is gated.
+    active = dict.fromkeys(priority)
+    for lane in ("watchlist", "human_review", "cooldown"):
+        active.update(dict.fromkeys(row["repository"] for row in queues.get(lane, [])
+                                    if ledger[row["repository"]].get("open_prs")))
+    active.update(order)
+    active.update(dict.fromkeys(profiles))
+    tiers = {repo: 1 if i < sizes[0] else 2 if i < sum(sizes[:2]) else 3
+             for i, repo in enumerate(active)}
+    positions = {repo: i for i, repo in enumerate(active)}
+    for lane, rows in queues.items():
+        for row in rows:
+            row["tier"] = tiers[row["repository"]]
+        if lane == "discovery":
+            rows.sort(key=lambda r: positions[r["repository"]])
 
 
 def progress(focus, portfolio, audit):
@@ -124,7 +183,7 @@ def progress(focus, portfolio, audit):
                 merged.add(url)
                 by_repo[repo] += 1
                 orgs[profile["organization"]] += 1
-                domains[profile["domain"]] += 1
+                domains[profile.get("portfolio_domain", profile["domain"])] += 1
                 priority += profile.get("priority") is True
                 daily[when.astimezone(end.tzinfo).date().isoformat()] += 1
     labels = portfolio.get("work_types", {})
@@ -151,6 +210,19 @@ def progress(focus, portfolio, audit):
                                             if 100 * n > TARGETS["max_repository_percent"] * len(opened)})
 
 
+def intake(focus, ledger, holds, portfolio, queue, paths, learning, checkpoint):
+    evidence = signals(queue, paths or {}, learning, checkpoint, portfolio.get("rejections"),
+                       focus.get("author", "")) if queue else {}
+    queues = rank(focus, ledger, holds, portfolio, evidence)
+    return queues, next_opening(queue) if queue else None
+
+
+def from_state(state, focus, ledger, holds, portfolio):
+    paths = (state / (n + ".json") for n in ("queue", "merge-paths", "merged-learning", "agent-pass"))
+    return intake(focus, ledger, holds, portfolio,
+                  *(json.loads(p.read_text()) if p.exists() else {} for p in paths))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("state", type=Path)
@@ -161,8 +233,8 @@ def main():
         return json.loads((args.state / (name + ".json")).read_text())
 
     focus, portfolio = load("focus"), json.loads((args.state / CONFIG).read_text())
-    queues = rank(focus, load("coverage"), hold_keys(load("engagement-holds")), portfolio)
-    result = dict(weights=WEIGHTS, **queues)
+    queues, due = from_state(args.state, focus, load("coverage"), hold_keys(load("engagement-holds")), portfolio)
+    result = dict(weights=WEIGHTS, next_opening=due, **queues)
     if args.audit:
         result["progress"] = progress(focus, portfolio, json.loads(args.audit.read_text()))
     print(json.dumps(result, indent=2))

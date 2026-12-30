@@ -56,6 +56,38 @@ class PortfolioTests(unittest.TestCase):
         self.assertEqual(self.queues()["discovery"][0]["repository"], "org/r9")
         self.assertEqual(partition(self.focus, self.ledger, set())["discovery"][0], "org/r9")
 
+    def test_tiers_promote_qualified_leads_and_preserve_gates(self):
+        self.config["tier_sizes"] = [50, 200, 250]
+        for i in range(250, 500):
+            repo = f"org/r{i}"
+            self.profiles[repo] = self.profiles["org/r0"].copy()
+            self.ledger[repo] = self.ledger["org/r0"].copy()
+            self.focus["repositories"].append(dict(repository=repo))
+        self.ledger["org/r498"].update(open_prs=1, publication_gate="personal review")
+        self.profiles["org/r499"]["outside_merges_sampled"] = 12
+        q = self.queues()
+        self.assertEqual([r["repository"] for r in q["discovery"][:2]], ["org/r1", "org/r499"])
+        self.assertEqual(q["human_review"][0]["tier"], 2)
+        self.assertEqual([sum(r["tier"] == t for r in q["discovery"] + q["human_review"])
+                          for t in (1, 2, 3)], [50, 200, 250])
+        lead = q["discovery"][-1]["repository"]
+        self.config["issues"][f"https://github.com/{lead}/issues/8"] = self.lead
+        self.assertEqual(self.queues()["discovery"][1]["repository"], lead)
+        self.assertFalse(any(x["repository"] == lead for x in self.queues(lead)["autonomous"]))
+        self.config["tier_sizes"] = [50, 200, 249]
+        with self.assertRaises(ValueError):
+            self.queues()
+
+    def test_preferred_organization_breaks_only_discovery_ties(self):
+        self.config.update(tier_sizes=[3, 47, 200], preferred_organizations=["Preferred"])
+        self.profiles["org/r8"].update(organization="Preferred")
+        self.profiles["org/r9"].update(outside_merges_sampled=20)
+        self.profiles["org/r2"]["ratings"]["ai_infrastructure"] = 5
+        order = [x["repository"] for x in self.queues()["discovery"]]
+        self.assertEqual(order[:4], ["org/r1", "org/r2", "org/r8", "org/r9"])
+        self.assertEqual(self.queues("org/r8")["discovery"][2]["repository"], "org/r9")
+        self.assertEqual(self.queues()["autonomous"][0]["score"], 85)
+
     def test_gates_win_over_rank(self):
         self.assertEqual(len(self.queues("org")["watchlist"]), 250)
         self.assertFalse(self.queues("org/r1")["autonomous"])
@@ -122,3 +154,20 @@ class PortfolioTests(unittest.TestCase):
         pr["commit"] = ""
         with self.assertRaises(ValueError):
             progress(self.focus, self.config, audit)
+
+
+class StrategyTests(unittest.TestCase):
+    def test_pressure_repeat_depth_and_hold(self):
+        fixture = PortfolioTests()
+        fixture.setUp()
+        config = fixture.config
+        for i in (2, 3, 4):
+            config["issues"][fixture.url.replace("r1", f"r{i}")] = dict(fixture.lead, work_type="testing", test_evidence="reproducer")
+        evidence = {"org/r2": dict(unanswered=2), "org/r3": dict(reviewed_merges=2, response_percent=75),
+                    "org/r4": dict(reviewed_merges=9)}
+        q = rank(fixture.focus, fixture.ledger, {"org/r4"}, config, evidence)
+        self.assertEqual([r["repository"] for r in q["autonomous"]], ["org/r3", "org/r1"])
+        self.assertEqual(q["discovery"][0]["repository"], "org/r3")
+        self.assertEqual(q["cooldown"][0]["repository"], "org/r2")
+        self.assertEqual(q["watchlist"][0]["repository"], "org/r4")
+        self.assertEqual(sum(len(q[k]) for k in ("discovery","cooldown","watchlist")), 250)

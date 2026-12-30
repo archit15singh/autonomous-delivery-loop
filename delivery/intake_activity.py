@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from .portfolio import CONFIG, cursor, rank
+from .portfolio import CONFIG, cursor, from_state
 from .upstream_holds import hold_keys
 
 
@@ -82,10 +82,14 @@ def main():
     repos = groups.pop("discovery")
     config = args.state / CONFIG
     if config.exists():
-        queues = rank(focus, ledger, hold_keys(holds), json.loads(config.read_text()))
+        portfolio = json.loads(config.read_text())
+        queues, _ = from_state(args.state, focus, ledger, hold_keys(holds), portfolio)
         eligible = [r["repository"] for r in queues["discovery"]]
         groups["recheck"].extend(r for r in repos if r not in eligible)
         repos = [r for r in eligible if r in repos]
+        if "tier_sizes" in portfolio:
+            monitored = {r["repository"] for r in queues["discovery"] if r["tier"] == 3}
+            groups["monitor"] = [r for r in repos if r in monitored]
     print(json.dumps(dict(**groups, activity=fetch(repos, ledger)), indent=2))
 
 

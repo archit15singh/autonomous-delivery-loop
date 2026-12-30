@@ -3,9 +3,10 @@
 From the canonical checkout, ask Codex to **Start ADL**, **Pause ADL**,
 **Resume ADL** or show **Status**. The agent follows the [goal](../prompts/goal.md)
 and [loop](../prompts/loop.md). ADL stores progress locally. The host runs the
-agent. This pilot supports local work, observation and policy-authorized
-updates to verified fork branches. Keep PR creation, comments and other
-unsupported writes under supervision.
+agent. The [ADL skill](../.agents/skills/adl/SKILL.md) guides judgment.
+This pilot supports local work, observation and policy-authorized
+updates to verified fork branches. Use the recorded operator grant for
+owner-led delivery. Unattended jobs retain their separate policy.
 
 ## Bind once
 
@@ -50,7 +51,31 @@ ownership is clear. For steering, use
 `python3 -B -m delivery.campaign steer "Prioritize existing PRs"`.
 Preferences cannot change scope, permissions or holds.
 
+## Standing approval
+
+Use the operator's explicit authorization in the bound campaign and current
+thread. A standing grant satisfies supervision for the actions it covers.
+Revisit approval-only deferrals on changes to the grant. Never extend it to
+a different campaign, held repository, personal certification or policy refusal.
+
+Apply the [identity and outreach procedure](../.agents/skills/adl/references/contributor-checks.md)
+before committing, pushing or contacting maintainers, including direct writes.
+Standing approval does not override repository communication preferences.
+
+The active owner can directly perform covered fork creation, commits, branch
+updates, PR creation, issue coordination and reviewer outreach. Before each
+write verify ownership, deadline, actor, live scope, project rules, holds,
+contact eligibility and exact revisions. Record intent in the checkpoint.
+For PR updates verify the author's fork and branch, preserve existing commits,
+test the exact candidate tree on the current base and push by fast-forward
+only. Stop on drift. Confirm the remote head, URL or exact comment and save
+a receipt. Reconcile any uncertain result before considering another attempt.
+Do not ask again for a covered action. Continue independent work on a real gate.
+
 ## Update a verified fork branch
+
+The following command path governs unattended publisher jobs. Standing
+approval does not create job entries or change the publisher's checks.
 
 Only the active owner may update an existing PR for a matching pending intent.
 Check authorization, the `github_branch` job in `autonomous-loop-policy.json`,
@@ -65,11 +90,52 @@ This reads GitHub and closes the receipt only if the candidate is confirmed.
 Leave an unconfirmed write pending for supervision. Never manufacture or
 relax policy to make a job eligible.
 
+## Hand off an issue-backed contribution
+
+Keep the issue, exact base, reproduction, candidate revision and scoped test
+evidence together. Before supervised publication, refresh assignments,
+discussion, live base and competing PRs. Follow the repository's draft and PR
+body rules. Describe the affected behavior, fix, and actual tests. Include
+a same-repository issue reference and use closing language when the PR
+resolves it. Record the verified URL through
+`upstream_next record … published` so later scans track the PR.
+
+```sh
+python3 -B -m delivery.upstream_next "$state" handoff "$proposal_id"
+```
+
+The read-only handoff rechecks issue coverage for a ready proposal. For a
+published proposal it checks the authenticated author's live PR and head,
+GitHub's closing reference, the PR body, existing issue notes by the author
+that link to the PR, draft status, review decision and pending review requests.
+A note can be useful to a reporter even when GitHub already links the PR. Use
+one concise note with the verified URL, the fix and how it was tested where the
+project welcomes it.
+
+Run `python3 -B -m delivery.upstream_next "$state" handoff --all` to audit
+published proposals with issues. The command keeps verified rows when a lookup
+fails and returns a nonzero status for an incomplete audit. Recheck failed
+lookups before counting issue notes or review outcomes.
+
+Keep review requests on the PR unless the project asks for a different
+channel. Use repository-assigned reviewers or the
+[reviewer discovery and outreach workflow](ci-follow-up.md#let-codex-choose-a-local-investigation)
+after checking the current head, CI, holds, existing requests and cooldowns.
+Use one appropriate contact and record the resulting request or comment URL.
+Continue monitoring the PR through questions, changes, merge or closure.
+
+New PRs and comments use the owner workflow above. Before each remote
+mutation, record the intended repository, subject, exact head or branch, and
+action in the campaign checkpoint. Store the returned link in the same
+receipt. After a failure or interruption, read the remote branch, PR, or
+thread for the intended outcome before any retry. Keep uncertain outcomes
+pending for supervision.
+
 ## Wait or escalate
 
 Finish the [pass](ci-follow-up.md#let-codex-choose-a-local-investigation)
 including cleanup. Choose the next check from the observed dependency,
-observer cadence, intake or cutoff. With an ISO timestamp including offset,
+intake needs or cutoff. A quiet observer scan alone needs no new decision. Allow the watch to detect evidence changes between due checks. With an ISO timestamp including offset,
 run `python3 -B -m delivery.campaign wait --until "$until" --reason "$reason"`.
 This releases ownership. Use the returned ticket for a foreground wait.
 
@@ -101,7 +167,8 @@ scheduled wakes and a machine restart must all respect an explicit pause.
 At cutoff, use the verified campaign author to run
 `python3 -B -m delivery.upstream_cutoff "$state" --author "$author"`.
 Check the resulting `cutoff-github.json`, reconcile unresolved PRs against
-live evidence and deliver the goal audit. Then run
+live evidence, and run `upstream_next "$state" handoff --all` to verify the
+issue and review handoffs before delivering the goal audit. Then run
 `python3 -B -m delivery.campaign complete --reason "$summary"`.
 For verified early completion only, run the audit with `--preview` and
 use `complete --early --reason "$summary"` after confirming all scoped work

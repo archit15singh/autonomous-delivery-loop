@@ -62,6 +62,8 @@ def dispatch(state, runner=None, *, timeout=600):
                 event = {"id": event_id, "kind": "merge", "action": item}
                 ledger[event_id] = {"event": event, "queued_at": now.isoformat()}
                 write(path, ledger)
+        if (state / "campaign.json").exists() and now < datetime.fromisoformat(focus["review_at"]):
+            return  # Managed campaigns use the brief. Retain merge receipts and cutoff audit.
         seen = {key for key, record in ledger.items() if "result" in record or "interruption" in record}
         event = next_event(report, focus, seen, now)
         if runner and now < datetime.fromisoformat(focus["review_at"]):
