@@ -7,7 +7,7 @@
 ## Run and operate
 
 - [Start, pause and resume an autonomous campaign](autonomous-campaign.md).
-
+- [Choose upstream work](portfolio.md) and [check GPU testing requirements](gpu-testing.md).
 - [Package and verify a LinkedIn story about a public merge](linkedin.md).
 - [Factory operations](factory-operations.md) covers local workers, the operator console, and hosted workflows.
 - [Resume a delivery loop](loop-recovery.md) after interruption.
@@ -30,6 +30,8 @@
 
 ## Architecture and research
 
+- [Plan to increase verified upstream merges](merge-throughput-plan.md)
+- [Plan for choosing the next repository](intake-plan.md) builds on the [existing ADL loop](thin-harness-research.md).
 - [Autonomous campaign implementation plan](autonomous-campaign-plan.md)
 - [Agent-friendly development and operation plan](agent-friendly-plan.md)
 - [Upstream agent implementation plan](upstream-agent-plan.md)

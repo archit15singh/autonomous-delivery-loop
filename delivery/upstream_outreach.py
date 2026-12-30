@@ -10,7 +10,7 @@ from .github import PR_URL, gh_json
 from .upstream_ci import inspect_pr
 from .upstream_holds import STANDING_PR_HOLD, hold_keys
 from .upstream_next import read, write
-from .upstream_reviewers import GATES, gate, pages, pr_discussion
+from .upstream_reviewers import GATES, contact_allowed, gate, pages, pr_discussion, review_requested
 
 MARKER = "<!-- delivery-proof-review-request -->"
 COOLDOWN = timedelta(days=7)
@@ -48,7 +48,7 @@ def confirm_live(batch):
                 or current["head"] != batch["heads"][url]
                 or gate(current) != batch["gate"]):
             raise ValueError(f"PR head or gate changed: {url}")
-        if pr["requested_reviewers"] or pr["requested_teams"]:
+        if review_requested(endpoint, pr):
             raise ValueError(f"Review already requested: {url}")
         for row in pr_discussion(repo, number):
             body = row.get("body") or ""
@@ -85,6 +85,10 @@ def send(state, batch):
         receipts = read(path, [])
         now = datetime.now(timezone.utc)
         validate_batch(batch, holds, receipts, now)
+        coverage = read(state / "coverage.json", {})
+        for url in batch["pull_requests"]:
+            if not contact_allowed(coverage, url, batch["gate"], batch["login"]):
+                raise ValueError(f"Repository contact policy does not support this request: {url}")
         check_recent_manual_outreach(batch, now)
         confirm_live(batch)
         receipt = {"at": now.isoformat(), "batch": batch, "state": "pending_confirmation"}

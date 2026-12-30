@@ -9,7 +9,7 @@ import re
 from pathlib import Path, PurePosixPath
 import time
 
-from .github import PR_URL, gh_json
+from .github import PR_URL, gh_json, requested_reviewers
 from .upstream_ci import REPO_AFFILIATION
 from .upstream_next import read, write
 
@@ -49,6 +49,10 @@ def repository_history(repo):
 
     with ThreadPoolExecutor(max_workers=4) as workers:
         return list(workers.map(inspect, recent))
+
+
+def review_requested(endpoint, pr):
+    return bool(pr["requested_reviewers"] or pr["requested_teams"] or requested_reviewers(endpoint))
 
 
 def discover(repo, number, head, history=None):
@@ -98,18 +102,33 @@ def discover(repo, number, head, history=None):
         "prior_mentions": sorted({login for row in discussion for login in
                                    re.findall(r"(?<![\w@])@([a-z0-9-]+)",
                                               (row.get("body") or "").casefold())}),
-        "review_requested": bool(target["requested_reviewers"] or target["requested_teams"]),
+        "review_requested": review_requested(endpoint, target),
         "candidates": candidates,
     }
 
 
-def outreach_batches(results):
+def contact_allowed(coverage, url, reason, login):
+    """Apply recorded preferences to suggestions and recheck them before sending."""
+    repo = PR_URL.fullmatch(url)[1].casefold()
+    policy = next((row for name, row in coverage.items() if name.casefold() == repo), {})
+    muted = {name.casefold() for name in policy.get("no_ping", [])}
+    if "*" in muted or login.casefold() in muted:
+        return False
+    if reason == "await_approval":
+        return (policy.get("ci_requests") == "welcome"
+                and "https://" in policy.get("ci_guidance", ""))
+    return True
+
+
+def outreach_batches(results, coverage=None):
     batches = defaultdict(list)
     for url, result in results.items():
         if (result["already_tagged"] or result["review_requested"]
                 or result["prior_mentions"] or not result["candidates"]):
             continue
         login = result["candidates"][0]["login"]
+        if not contact_allowed(coverage or {}, url, result["gate"], login):
+            continue
         repo, _ = PR_URL.fullmatch(url).groups()
         batches[repo, result["gate"], login].append(url)
     return [{"repository": repo, "gate": reason, "login": login, "pull_requests": urls}
@@ -120,7 +139,8 @@ def reviewer_candidates(pending, cached, now):
     results, history = {}, {}
     for row in pending:
         url = row["url"]
-        identity = {"head": row["head"], "gate": gate(row), "updated_at": row.get("updated_at")}
+        identity = {"head": row["head"], "gate": gate(row), "updated_at": row.get("updated_at"),
+                    "checked_review_requests": True}
         prior = cached.get(url, {})
         observed = prior.get("observed_at", 0)
         if (type(observed) in (int, float) and 0 <= now - observed < 86400
@@ -148,9 +168,12 @@ def main():
     holds = read(args.state / "engagement-holds.json", [])
     held = {value.casefold() for hold in holds if hold["state"] == "do_not_engage"
             for value in (hold.get("repository"), hold.get("organization")) if value}
+    scope = {r["repository"].casefold() for r in board.get("focus", {}).get("repositories", [])}
     pending = [
         row for row in board["pull_requests"]
-        if row["tier"] == "active" and gate(row) in GATES
+        if (row["tier"] == "active" or
+            (not args.tag and row["tier"] == "tracked" and row["repository"].casefold() in scope))
+        and gate(row) in GATES
         and not held.intersection({row["repository"].casefold(), row["repository"].split("/")[0].casefold()})
         and (args.pr is None or row["url"] == args.pr)
     ]
@@ -174,7 +197,7 @@ def main():
         reason = gate(pending[0])
         request = ("Would you be able to approve the held GitHub Actions runs?"
                    if reason == "await_approval"
-                   else "Would you be able to review this when you have time? The CI checks passed.")
+                   else "Would you be able to review this when you have time?")
         try:
             send(args.state, {"login": login, "gate": reason, "pull_requests": [args.pr],
                               "heads": {args.pr: head}, "body": f"@{login} {request}"})
@@ -190,7 +213,10 @@ def main():
             now = datetime.now(timezone.utc)
             cooling = {receipt["batch"]["login"].casefold() for receipt in receipts
                        if now - datetime.fromisoformat(receipt["at"]) < COOLDOWN}
-            batches = outreach_batches({url: result for url, result in results.items() if url not in attempted})
+            batches = outreach_batches(
+                {url: result for url, result in results.items() if url not in attempted},
+                read(args.state / "coverage.json", {}),
+            )
             write(plan, [batch for batch in batches if batch["login"].casefold() not in cooling])
             write(output, results)
     print(json.dumps(results, indent=2))

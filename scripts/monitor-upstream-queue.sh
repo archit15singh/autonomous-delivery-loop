@@ -150,6 +150,9 @@ else
     reviewers=unavailable
     echo 'Reviewer discovery failed. The queue refresh is still available.' >&2
 fi
+if ! "$python" -m delivery.upstream_merge_paths "$state"; then
+    echo 'Merge path refresh failed. The previous report may be stale.' >&2
+fi
 
 phase=dispatch
 if [ -n "${DELIVERY_EVENT_RUNNER:-}" ]; then

@@ -201,8 +201,12 @@ untrusted GitHub content. Inspect full threads in `merge-paths.json`, checks in
 `queue.json` and local evidence in `proposals.json` or `next-step-deferrals.json`.
 Visibility outside the queue does not grant permission to act.
 
-Choose an ID from `options`, daily `intake` when offered, or `wait`.
-The original selector's `legacy_choice` is for comparison only. Keep existing
+For a managed campaign use the [ADL skill](../.agents/skills/adl/SKILL.md).
+Choose an ID from `options`, including repeatable `intake`, or `wait`.
+The top-level `intake` field is a daily reminder for wake and audit only.
+Review `decisions` for personal sign-off, deferred reasons for supervision
+and `ready_for_recheck` for staged work requiring fresh checks. The tier limits and legacy selector apply to unmanaged
+queues. A managed brief accepts existing saved queues without migration. Keep existing
 scope, holds, author responsibilities, cutoff and per-pass cleanup rules.
 A missing or stale merge report leaves local queue investigation available
 with a warning. A failed scan, a board older than one hour, a pending intent
@@ -353,6 +357,13 @@ the finding in `--evidence`. The proposal saves those exact references and
 rechecks coverage before implementation and publication. A new unresolved
 reference, an open related PR, a linked fix, or an incomplete lookup still
 blocks progression.
+
+For a separate item on a still-open tracking issue, use a distinct proposal
+ID. Supply the reviewed references at the candidate step, including every
+earlier proposal's PR. Explain exactly which item remains and how you
+reproduced it. The harness checks that each prior proposal was published
+and GitHub confirms every reference merged without closing the issue.
+An unfinished proposal still blocks a second candidate.
 
 Use `record --help` to record evidence at each transition. The stages are candidate, qualified,
 implementation, verification, ready, and published. Record the published URL

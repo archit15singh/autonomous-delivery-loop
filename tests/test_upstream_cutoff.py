@@ -17,7 +17,7 @@ class LargeScopeTest(unittest.TestCase):
         self.assertEqual(len(result), 250)
         self.assertTrue(result[-1]["html_url"].endswith("/r250/pull/1"))
         for call in api.call_args_list:
-            self.assertIn("q=is:pr author:example is:open", call.args)
+            self.assertIn("q=is:pr author:example is:open is:public", call.args)
 
     @patch("delivery.upstream_cutoff.gh_json")
     def test_partial_search_cannot_report_empty_scope(self, api):

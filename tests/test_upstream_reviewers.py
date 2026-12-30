@@ -7,7 +7,8 @@ from delivery.upstream_reviewers import discover, outreach_batches, reviewer_can
 class ReviewerDiscoveryTests(unittest.TestCase):
     @patch("delivery.upstream_reviewers.pages")
     @patch("delivery.upstream_reviewers.gh_json")
-    def test_prefers_matching_reviewer_and_uses_merge_actor_as_fallback(self, gh_json, pages):
+    @patch("delivery.github.gh_json", return_value={"teams": [], "users": []})
+    def test_prefers_matching_reviewer_and_uses_merge_actor_as_fallback(self, _requests, gh_json, pages):
         gh_json.return_value = {"state": "open", "draft": False, "head": {"sha": "head"},
                                 "user": {"login": "author"}, "requested_reviewers": [],
                                 "requested_teams": []}
@@ -20,6 +21,16 @@ class ReviewerDiscoveryTests(unittest.TestCase):
         self.assertEqual([person["login"] for person in result["candidates"]], ["reviewer", "merger"])
         self.assertEqual(result["candidates"][1]["evidence"][0]["roles"], ["merge"])
 
+    @patch("delivery.upstream_reviewers.pages", return_value=[])
+    @patch("delivery.upstream_reviewers.gh_json")
+    @patch("delivery.github.gh_json", return_value={"teams": [{"slug": "bandit"}], "users": []})
+    def test_team_visible_only_on_review_request_endpoint_blocks_outreach(self, requests, github, _pages):
+        github.return_value = {"state": "open", "draft": False, "head": {"sha": "head"},
+                               "user": {"login": "author"}, "requested_reviewers": [], "requested_teams": []}
+        result = discover("kayak/pypika", 3613, "head", [])
+        self.assertTrue(result["review_requested"])
+        requests.assert_called_with("api", "repos/kayak/pypika/pulls/3613/requested_reviewers")
+
     def test_batches_workflow_requests_and_skips_existing_mentions(self):
         results = {
             f"https://github.com/example/repo/pull/{n}": {
@@ -29,7 +40,9 @@ class ReviewerDiscoveryTests(unittest.TestCase):
             }
             for n in range(1, 4)
         }
-        batches = outreach_batches(results)
+        self.assertEqual(outreach_batches(results), [])
+        policy = {"ci_requests": "welcome", "ci_guidance": "https://github.com/example/repo/issues/5"}
+        batches = outreach_batches(results, {"example/repo": policy})
         self.assertEqual(len(batches), 1)
         self.assertEqual(batches[0]["pull_requests"], list(results)[:2])
 

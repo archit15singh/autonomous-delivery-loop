@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from shutil import disk_usage
 
-from .portfolio import CONFIG, rank
+from .portfolio import CONFIG, intake
 from .upstream_holds import STANDING_PR_HOLD, hold_keys
 from .upstream_next import project, read, select_next, write
 from .upstream_receipts import RECEIPT_FILE
@@ -45,7 +45,9 @@ def load(state):
     names = ["focus", "queue", "queue-scan-health", "next-steps", "proposals",
              "next-step-deferrals", "engagement-holds", "merge-paths", "upstream-events"]
     data = {name: read(state / (name + ".json"), None) for name in names}
+    data["managed"] = (state / "campaign.json").exists()
     if (state / CONFIG).exists():
+        data["learning"] = read(state / "merged-learning.json", {})
         data["portfolio"] = read(state / CONFIG, {})
         data["coverage"] = read(state / "coverage.json", {})
     auth = state / "authorization.md"
@@ -90,7 +92,7 @@ def feedback_links(path):
     return links
 
 
-def describe(step, rows, paths, matched, verified):
+def describe(step, rows, paths, matched, verified, previous=None):
     key = step["id"]
     summary = {"state": step["state"], "owner": step["owner"]}
     if step["kind"] == "proposal":
@@ -98,7 +100,8 @@ def describe(step, rows, paths, matched, verified):
         facts = [step.get("pr"), step["history"][-1]]
     else:
         row, path = rows[key], paths.get(key, {})
-        summary.update(head=step["head"], signal=step["signal"])
+        summary.update(head=step["head"], base=step.get("base"), signal=step["signal"],
+                       decision=row.get("review", {}).get("decision"), ci=row.get("ci_action"))
         facts = [step.get("base"), step["evidence"], row.get("ci_action"),
                  step.get("merge_commit"), row.get("review", {}).get("decision")]
         if row["state"] == "OPEN":
@@ -115,8 +118,15 @@ def describe(step, rows, paths, matched, verified):
     if step["owner"] == "blocked":
         summary["blocked"] = step["next"][:150]
         facts.append(step["next"])
-    digest = version([step["state"], step["owner"], step.get("signal"), step.get("tier"),
-                      step.get("head"), step.get("issue"), facts])
+    def fingerprint(tier=None):
+        return version([step["state"], step["owner"], step.get("signal"), tier,
+                        step.get("head"), step.get("issue"), facts])
+
+    digest = fingerprint()
+    # Reuse an acknowledged pre-upgrade hash only if every non-ranking fact still matches.
+    if previous and previous != digest and step["kind"] == "pull_request" and previous in {
+            fingerprint(tier) for tier in ("active", "backburner", "abandoned", "terminal", "held")}:
+        digest = previous
     if step["runnable"]:
         summary["context"] = (rows[key].get("title") if key in rows
                               else step["history"][-1]["evidence"][:180])
@@ -141,10 +151,12 @@ def build(data, now, since=None):
     acknowledged = checkpoint.get("handled", {})
     observed = board["observed_at"]
     warnings = scan_warnings(data, now, start, cutoff, scope)
+    cached_merges = None if warnings else data["queue-scan-health"].get("cached_merges")
     holds = hold_keys(data["engagement-holds"] or []) | {STANDING_PR_HOLD.casefold()}
+    managed = data.get("managed", False)
     report = project({**board, "focus": focus}, data["proposals"] or {}, data["next-steps"] or {},
-                     now.isoformat(), holds, data["next-step-deferrals"])
-    legacy = select_next(report)
+                     now.isoformat(), holds, data["next-step-deferrals"], managed=managed)
+    legacy = None if managed else select_next(report)
     events = data["upstream-events"] or {}
     unfinished = [dict(id=r["decision"]["id"], action=r["decision"]["action"])
                   for r in data["receipts"].values()
@@ -170,12 +182,15 @@ def build(data, now, since=None):
     waits = Counter()
     for step in sorted(report["items"], key=lambda s: s["id"]):
         key = step["id"]
-        summary, versions[key] = describe(step, rows, paths, matched, not warnings)
+        summary, versions[key] = describe(step, rows, paths, matched, not warnings, known.get(key))
         repo = step["repository"].casefold()
-        if {key.casefold(), repo, repo.split("/")[0]} & holds:
+        if step.get("tier") == "held" or {key.casefold(), repo, repo.split("/")[0]} & holds:
             summary["held"] = True
             versions[key] = version([versions[key], "held"])
-        elif step["runnable"] and available:
+        elif available and (step["runnable"] or (
+                managed and step["kind"] == "pull_request" and step["owner"] in {"maintainer", "github", "user"}
+                and summary.get("feedback") and acknowledged.get(key) != versions[key])):
+            # Permit local review of unacknowledged feedback even on a waiting PR.
             options.append(key)
         if step["kind"] == "pull_request" and rows[key]["state"] == "OPEN":
             waits[step["owner"]] += 1
@@ -184,23 +199,38 @@ def build(data, now, since=None):
             items[key] = summary
     changed = sorted(k for k in versions if prior and known.get(k) != versions[k])
     intake_due = not events.get(today, {}).get("result") and checkpoint.get("intake") != today
-    if available and intake_due:
+    # A daily reminder is useful for the wake/early-audit checks. Discovery itself
+    # can be chosen repeatedly when new evidence or another lead warrants it.
+    if available and (managed or intake_due):
         options.append("intake")
     priority = {}
     if "portfolio" in data:
-        queues = rank(focus, data["coverage"], holds, data["portfolio"])
+        queues, due = intake(focus, data["coverage"], holds, data["portfolio"], board, merge,
+                             data.get("learning", {}), checkpoint)
         priority["portfolio"] = {
-            "version": version(queues),
+            "version": version(queues), "next_opening": due,
+            "cooldown": [r["repository"] for r in queues.get("cooldown", [])],
             "counts": {k: len(v) for k, v in queues.items()},
             "issues": queues["autonomous"][:5] if "intake" in options else [],
             "research": queues["discovery"][:5] if "intake" in options else [],
         }
+        if "tier_sizes" in data["portfolio"]:
+            priority["portfolio"]["tier_sizes"] = data["portfolio"]["tier_sizes"]
     return {
         **priority,
+        "scan_cached_merges": cached_merges,
         "objective": "Advance meaningful verified upstream merges. Local investigation only.",
         "warnings": warnings, "last": last, "unfinished": unfinished, "changed": changed,
         "campaign": campaign, "scope": scope, "cutoff": focus["review_at"], "observed_at": observed,
         "authorization": data["authorization"], "holds": sorted(holds), "intake": today if intake_due else None,
+        "intake_day": today,
+        "decisions": sorted(k for k, item in items.items() if not item.get("held")
+                            and (item["state"] == "author_signoff" or "author_signoff" in item.get("gates", []))),
+        "awaiting_observation": sorted({item["pr"] for item in (data["proposals"] or {}).values()
+                                        if item["state"] == "published" and item.get("pr")
+                                        and item["repository"] in scope and item["pr"] not in rows}),
+        "ready_for_recheck": sorted(k for k, item in items.items() if item["state"] == "ready"
+                                    and item["owner"] == "user" and not item.get("held")),
         "legacy_choice": legacy and legacy["id"], "options": options, "open_pr_owners": dict(waits),
         "review_lessons": list(dict.fromkeys(
             row["lesson"] for row in reversed(checkpoint.get("review_history", []))))[:5],
@@ -306,7 +336,7 @@ def prepare_note(args, snapshot):
         if (any(snapshot[k] != current[k] for k in ("authorization", "cutoff", "holds"))
                 or args.choice not in current["options"] or args.choice not in snapshot["options"]
                 or snapshot["versions"].get(args.choice) != current["versions"].get(args.choice)
-                or (args.choice == "intake" and (snapshot["intake"] != current["intake"]
+                or (args.choice == "intake" and (snapshot.get("intake_day") != current["intake_day"]
                     or snapshot.get("portfolio") != current.get("portfolio")))):
             raise ValueError("Choice unavailable or stale")
     # Establish a baseline once. Never advance an unseen change on a later wait.
@@ -351,7 +381,7 @@ def prepare_note(args, snapshot):
         record["try_next"] = args.try_next.strip()
         previous["experiment"] = dict(change=record["try_next"], choice=args.choice, evidence=args.result[:240])
     if args.choice == "intake":
-        record["day"] = record.get("intent", {}).get("day", snapshot["intake"])
+        record["day"] = record.get("intent", {}).get("day", snapshot["intake_day"])
         if args.result:
             previous["intake"] = record["day"]
     previous.update(campaign=current["campaign"], versions=versions, handled=handled, last=record)

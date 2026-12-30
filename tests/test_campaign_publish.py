@@ -86,3 +86,16 @@ class CampaignPublishTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             publish.apply(self.state, self.key)
         publish.inspect.assert_not_called()
+
+    def test_personal_gate_stops_otherwise_verified_update(self):
+        path = self.state / "merge-paths.json"
+        report = read(path, {})
+        report["pull_requests"][0]["gates"] = ["author_signoff"]
+        write(path, report)
+        from delivery.upstream_brief import PASS, build, load
+        from datetime import datetime, timezone
+        checkpoint = read(self.state / PASS, {})
+        checkpoint["last"]["version"] = build(load(self.state), datetime.now(timezone.utc))["versions"][fixtures.PR]
+        write(self.state / PASS, checkpoint)
+        with self.assertRaisesRegex(ValueError, "uninterrupted evidence"):
+            publish.preview(self.state)

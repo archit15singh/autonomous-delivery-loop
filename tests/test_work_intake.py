@@ -29,6 +29,18 @@ def reference(state, repo="example/repo"):
 
 class IssueCoverageTests(unittest.TestCase):
     @patch("delivery.work_intake.gh_json")
+    def test_closed_attempts_are_visible_without_disqualifying_an_open_issue(self, github):
+        other = PR.replace("/43", "/44")
+        github.side_effect = [
+            response(linked=[{"url": other, "state": "CLOSED"}], after="next"),
+            response(refs=[reference("CLOSED"), {**reference("CLOSED"), "url": other},
+                           {**reference("CLOSED", "other/repo"), "url": "https://github.com/other/repo/pull/1"}]),
+        ]
+        self.assertEqual(issue_coverage(ISSUE), {
+            "route": "eligible", "reason": "no_recorded_fix", "closed_unmerged_prs": [PR, other],
+        })
+
+    @patch("delivery.work_intake.gh_json")
     def test_open_cross_reference_found_on_later_page(self, github):
         github.side_effect = [
             response(refs=[reference("OPEN", "other/repo"), {}], after="next"),

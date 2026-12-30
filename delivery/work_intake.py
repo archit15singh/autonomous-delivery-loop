@@ -86,7 +86,11 @@ def issue_coverage(url, *, reviewed_non_fixes=()):
     if merged_refs - reviewed:
         return {"route": "wait", "reason": "merged_reference_needs_review",
                 "related_prs": sorted(merged_refs - reviewed)}
-    return {"route": "eligible", "reason": "no_recorded_fix"}
+    result = {"route": "eligible", "reason": "no_recorded_fix"}
+    closed = sorted(pr for pr, state in (refs | linked).items() if state == "CLOSED")
+    if closed:
+        result["closed_unmerged_prs"] = closed
+    return result
 
 
 def intake(issue):

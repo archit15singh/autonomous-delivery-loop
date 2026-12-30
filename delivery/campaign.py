@@ -116,8 +116,21 @@ def view(state, control):
     result = {k: v for k, v in control.items() if k not in ("run_id", "signal", "ticket", "authority")}
     result.update(state=str(state), host_status="unknown")
     try:
+        reviews = read(state / "linkedin/reviews.json", {})
+        if (state / "queue-live-board.json").exists():
+            focus = read(state / "focus.json", {})
+            start = datetime.fromisoformat(focus["started_at"])
+            end = datetime.fromisoformat(focus["review_at"])
+            result["linkedin_unreviewed"] = [
+                row["url"] for row in read(state / "queue-live-board.json", [])
+                if row["state"] == "MERGED" and row.get("merged_at")
+                and start <= datetime.fromisoformat(row["merged_at"]) < end
+                and (not row.get("merge_commit")
+                     or (reviews.get(row["url"]) or {}).get("commit") != row["merge_commit"]
+                     or not ((reviews.get(row["url"]) or {}).get("reason") or "").strip())
+            ]
         result["linkedin_pending"] = [url for url, entry in read(state / "linkedin.json", {}).items()
-                                      if not entry.get("permalink")]
+                                      if not (entry or {}).get("permalink")]
         result["gpu"] = read(state / "gpu/current.json", None)
         report = build(load(state), datetime.now(timezone.utc))
         result["audit_only"] = datetime.now(timezone.utc) >= datetime.fromisoformat(report["cutoff"])
@@ -155,8 +168,15 @@ def transition(state, args):
                         raise ValueError("Campaign authority changed. Reconcile before resuming.")
                     if status != "waiting" or args.ticket != control["ticket"]:
                         raise ValueError("Wake cancelled or superseded")
-                    if now < min(cutoff, datetime.fromisoformat(control["until"])) and signal(report) == control["signal"]:
-                        return control, {}
+                    if now < min(cutoff, datetime.fromisoformat(control["until"])):
+                        # The observer publishes the board before review paths and health.
+                        # Do not wake on that temporary mismatch. The timer bounds a stalled scan.
+                        health = data["queue-scan-health"] or {}
+                        if (health.get("phase") == "complete" and health.get("at")
+                                and datetime.fromisoformat(health["at"]) < datetime.fromisoformat(report["observed_at"])):
+                            return control, {}
+                        if signal(report) == control["signal"]:
+                            return control, {}
                 elif status not in ("paused", "blocked", "waiting") or (cmd == "start" and not control.get("configured")):
                     raise ValueError("Start cannot override a pause. Check status before explicit resume.")
                 if not data["authorization"] or data["engagement-holds"] is None:

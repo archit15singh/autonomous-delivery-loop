@@ -44,3 +44,12 @@ class UpstreamQueueTests(unittest.TestCase):
         self.assertEqual(report["focus"]["repositories"][0]["active_prs"], [focus_pr])
         self.assertEqual(report["focus"]["repositories"][1]["active_prs"], [])
         self.assertFalse(report["focus"]["review_due"])
+
+    def test_managed_portfolio_has_no_capacity_or_score_filter(self):
+        roster = [f"https://github.com/example/repo/pull/{n}" for n in range(1, 46)]
+        board = [dict(url=url, state="OPEN") for url in roster]
+        board[-1]["state"] = "CLOSED"
+        queue = build_queue(board, roster, {}, {"repositories": []}, {roster[0]}, {}, {}, managed=True)
+        rows = queue["pull_requests"]
+        self.assertEqual([row["tier"] for row in rows], ["held"] + ["tracked"] * 43 + ["terminal"])
+        self.assertFalse(any("rank" in row or "priority" in row for row in rows))

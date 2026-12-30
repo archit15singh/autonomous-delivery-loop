@@ -71,7 +71,14 @@ def pr_evidence(row):
     return sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
 
 
-def project(board, proposals, previous, now, holds=(), deferrals=None):
+def tracked(row, managed):
+    # Existing saved queues can still carry the old portfolio tiers.
+    if not managed:
+        return row["tier"] in {"active", "backburner"}
+    return row.get("state") == "OPEN" and row["tier"] in {"active", "backburner", "tracked", "abandoned"}
+
+
+def project(board, proposals, previous, now, holds=(), deferrals=None, *, managed=False):
     items = []
     deferrals = deferrals or {}
     focus = {r["repository"].casefold() for r in board.get("focus", {}).get("repositories", [])}
@@ -84,8 +91,8 @@ def project(board, proposals, previous, now, holds=(), deferrals=None):
             signal, ("inspect", "contributor", "Inspect the latest evidence and identify the next blocker.")
         )
         repo = row["repository"].casefold()
-        eligible = tier in {"active", "backburner"} and (
-            not focus or repo in focus
+        eligible = tracked(row, managed) and (
+            repo in focus or (not managed and not focus)
         ) and not {repo, repo.split("/")[0], row["url"].casefold()} & held
         evidence = pr_evidence(row)
         comments = sorted(item["url"] for item in row.get("review", {}).get("recent_affiliated_comments", []))
@@ -155,6 +162,8 @@ def record(state, args, now):
     path = state / "proposals.json"
     proposals = read(path, {})
     current = proposals.get(args.id)
+    new_reviews = getattr(args, "reviewed_reference", [])
+    followup = False
     if current is None:
         if not args.id.startswith("proposal:") or args.status != "candidate" or not args.repository:
             raise ValueError("New proposals need a proposal: ID, repository and candidate status")
@@ -165,19 +174,22 @@ def record(state, args, now):
             match = ISSUE_URL.fullmatch(args.issue)
             if not match or match[1].casefold() != args.repository.casefold():
                 raise ValueError("Expected a same-repository GitHub issue URL")
-            if any(p["state"] != "dropped" and p.get("issue", "").casefold() == args.issue.casefold()
-                   for p in proposals.values()):
-                raise ValueError("This issue already has a proposal")
+            previous = [p for p in proposals.values() if p["state"] != "dropped"
+                        and p.get("issue", "").casefold() == args.issue.casefold()]
+            if previous:
+                # Only reviewed, non-closing merges can precede another tracking issue item.
+                if any(p["state"] != "published" or p.get("pr") not in new_reviews for p in previous):
+                    raise ValueError("This issue already has a proposal")
+                followup = True
             current["issue"] = args.issue
     elif args.repository or args.issue or args.status not in TRANSITIONS.get(current["state"], set()):
         raise ValueError("Invalid proposal transition")
-    new_reviews = getattr(args, "reviewed_reference", [])
     reviewed = current.get("reviewed_non_fixes", [])
     if new_reviews:
-        if args.status != "qualified" or not current.get("issue") or not args.evidence.strip():
-            raise ValueError("Reviewed references require an issue-backed qualification and evidence")
+        if (not followup and args.status != "qualified") or not current.get("issue") or not args.evidence.strip():
+            raise ValueError("Reviewed references require issue-backed qualification or follow-up evidence")
         reviewed = sorted(set(reviewed) | set(new_reviews))
-    if current.get("issue") and args.status in {"qualified", "implementation", "ready"}:
+    if followup or (current.get("issue") and args.status in {"qualified", "implementation", "ready"}):
         coverage = issue_coverage(current["issue"], reviewed_non_fixes=reviewed)
         if coverage["route"] != "eligible":
             links = " ".join(coverage.get("related_prs", []))
@@ -218,6 +230,10 @@ def main():
     upstream_brief.commands(command)
     command("refresh", "Local write under lock. Rebuild the next-step report and history.")
     command("published", "Local lock. List published PR URLs from proposals and receipts.")
+    handoff = command("handoff", "GitHub read. Verify the PR, issue link and follow-up.")
+    handoff_target = handoff.add_mutually_exclusive_group(required=True)
+    handoff_target.add_argument("id", nargs="?", help="Verify one proposal")
+    handoff_target.add_argument("--all", action="store_true", help="Audit all issue-backed published proposals")
     coverage = command("check-issue", "GitHub read. Check issue coverage and related PRs using local reviews.")
     coverage.add_argument("issue")
     next_step = command("next", "Local lock. Print the selected step as JSON without executing it.")
@@ -237,7 +253,7 @@ def main():
     update.add_argument("--pr")
     update.add_argument("--evidence", required=True)
     update.add_argument("--reviewed-reference", action="append", default=[],
-                        help="On qualification, record an exact merged PR URL whose diff does not fix the issue")
+                        help="On qualification or a tracking issue follow-up, identify a merged PR that leaves this work unresolved")
     args = parser.parse_args()
     state = args.state
     now = datetime.now(timezone.utc).isoformat()
@@ -245,9 +261,20 @@ def main():
         if args.command in {"brief", "note"}:
             print(json.dumps(upstream_brief.run(args), separators=(",", ":")))
             return
+        if args.command == "handoff":
+            from . import upstream_handoff
+            proposals = read(state / "proposals.json", {})
+            if args.all:
+                report = upstream_handoff.inspect_published(proposals.values())
+                print(json.dumps(report))
+                if report["errors"]:
+                    raise SystemExit(1)
+            else:
+                print(json.dumps(upstream_handoff.inspect(proposals[args.id])))
+            return
         if args.command == "check-issue":
             proposals = read(state / "proposals.json", {})
-            reviewed = next((item.get("reviewed_non_fixes", []) for item in proposals.values()
+            reviewed = next((item.get("reviewed_non_fixes", []) for item in reversed(proposals.values())
                              if item.get("issue", "").casefold() == args.issue.casefold()
                              and item["state"] != "dropped"), [])
             coverage = issue_coverage(args.issue, reviewed_non_fixes=reviewed)
@@ -272,18 +299,19 @@ def main():
             board = read(state / "queue.json", {})
             path = state / "next-step-deferrals.json"
             deferrals = read(path, {})
+            managed = (state / "campaign.json").exists()
             if args.command == "defer":
                 row = next((row for row in board["pull_requests"] if row["url"] == args.id), None)
                 proposal = proposals.get(args.id)
                 details = {"at": now, "evidence": args.evidence}
-                if row and row["tier"] in {"active", "backburner"}:
-                    current = next(item for item in project(board, {}, read(output, {}), now)["items"]
+                if row and tracked(row, managed):
+                    current = next(item for item in project(board, {}, read(output, {}), now, managed=managed)["items"]
                                    if item["id"] == args.id)
                     details.update(head=current["head"], fingerprint=current["evidence"], signal=current["signal"])
                 elif proposal and proposal["state"] in PROPOSAL:
                     details.update(proposal_state=proposal["state"], transition_at=proposal["history"][-1]["at"])
                 else:
-                    raise ValueError("Can only defer an active or backburner PR or an unpublished proposal")
+                    raise ValueError("Can only defer a tracked open PR or an unpublished proposal")
                 deferrals[args.id] = details
                 with mutation(state):
                     write(path, deferrals)
@@ -294,7 +322,7 @@ def main():
             holds = {str(item.get("repository") or item.get("organization")).casefold()
                      for item in read(state / "engagement-holds.json", [])
                      if item["state"] == "do_not_engage"}
-            report = project(board, proposals, read(output, {}), now, holds, deferrals)
+            report = project(board, proposals, read(output, {}), now, holds, deferrals, managed=managed)
             if args.command == "next":
                 print(json.dumps(select_next(report, allow_publish=args.allow_publish)))
                 return

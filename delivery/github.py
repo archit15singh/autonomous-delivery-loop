@@ -16,3 +16,10 @@ def gh_json(*args):
     return json.loads(subprocess.check_output(
         ["gh", *args], text=True, stdin=subprocess.DEVNULL, timeout=30,
     ))
+
+
+def requested_reviewers(endpoint):
+    """PR summaries can omit team assignments that the dedicated endpoint returns."""
+    requests = gh_json("api", f"{endpoint}/requested_reviewers")
+    return ([{"login": user["login"]} for user in requests["users"]]
+            + [{"slug": team["slug"]} for team in requests["teams"]])

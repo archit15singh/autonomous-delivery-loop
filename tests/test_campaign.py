@@ -108,3 +108,69 @@ class CampaignTests(unittest.TestCase):
         self.assertEqual(self.call(*finish)["status"], "completed")
         self.call("resume", fail=True)
         self.assertEqual(self.call("pause")["status"], "completed")
+
+    def test_managed_intake_can_repeat_but_not_overlap_or_wake_on_its_own(self):
+        self.claim("start")
+        self.note("intake")
+        self.note("intake", fail=True)
+        self.note("intake", "--cleanup", "No scratch", "--result", "First lead")
+        brief = self.call("brief", campaign=False)
+        self.assertIsNone(brief["intake"])
+        self.assertIn("intake", brief["options"])
+        self.note("intake")
+        self.note("intake", "--cleanup", "No scratch", "--result", "Another lead")
+        ticket = self.wait()
+        self.assertEqual(self.call("wake", ticket)["status"], "waiting")
+
+    def test_observer_waits_for_complete_evidence_and_ignores_rank_noise(self):
+        self.claim("start")
+        ticket = self.wait()
+        self.case.row.update(tier="tracked", rank=51)
+        at = datetime.now(timezone.utc).isoformat()
+        self.case.data["queue"]["observed_at"] = at
+        self.case.save()
+        self.assertEqual(self.call("wake", ticket)["status"], "waiting")
+        self.case.data["merge-paths"]["queue_observed_at"] = at
+        self.case.data["queue-scan-health"]["at"] = at
+        self.case.save()
+        self.assertEqual(self.call("wake", ticket)["status"], "waiting")
+        self.case.path["feedback"] = [dict(url=fixture.PR+"#comment", body="New question")]
+        self.case.save()
+        self.assertIn("run_id", self.claim("wake", ticket))
+
+    def test_old_low_rank_can_be_investigated_and_deferred_on_exact_evidence(self):
+        self.case.data["queue"]["focus"] = self.case.focus
+        self.case.row.update(tier="abandoned", review=dict(decision="APPROVED", action="complete_draft_requirements"))
+        self.case.path["gates"] = ["draft", "author_signoff"]
+        self.case.save()
+        self.claim("start")
+        brief = self.call("brief", campaign=False)
+        self.assertEqual(brief["decisions"], [fixture.PR])
+        self.assertIn(fixture.PR, brief["options"])
+        self.assertIsNone(brief["legacy_choice"])
+        self.note(fixture.PR)
+        self.note(fixture.PR, "--cleanup", "None", "--result", "Author certification pending")
+        subprocess.run([*self.next, "defer", fixture.PR, "--evidence", "Pending certification"],
+                       cwd=self.state, env=self.env, capture_output=True, check=True)
+        self.assertNotIn(fixture.PR, self.call("brief", campaign=False)["options"])
+        self.case.row.update(tier="tracked", head="new")
+        self.case.save()
+        self.assertIn(fixture.PR, self.call("brief", campaign=False)["options"])
+
+    def test_held_or_out_of_scope_never_becomes_an_option(self):
+        self.claim("start")
+        for tier, repo in [("held", "team/repo"), ("abandoned", "other/repo"), ("tracked", "other/repo")]:
+            self.case.row.update(tier=tier, repository=repo)
+            self.case.save()
+            self.note(fixture.PR, fail=True)
+
+    def test_feedback_can_be_investigated_without_changing_the_maintainer_gate(self):
+        self.case.row.update(tier="tracked", ci_action="await_maintainer_review")
+        self.case.path["feedback"] = [dict(url=fixture.PR+"#comment", body="What about empty input?")]
+        self.case.save()
+        self.claim("start")
+        brief = self.call("brief", campaign=False)
+        self.assertEqual(brief["items"][fixture.PR]["owner"], "maintainer")
+        self.note(fixture.PR)
+        self.note(fixture.PR, "--cleanup", "None", "--result", "Already answered", "--handled", fixture.PR)
+        self.assertNotIn(fixture.PR, self.call("brief", campaign=False)["options"])

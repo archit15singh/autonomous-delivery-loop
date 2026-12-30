@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import json
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -40,10 +41,21 @@ class OutreachTests(unittest.TestCase):
         self.assertIn("commenter:sender", query)
         self.assertNotIn("author:sender", query)
 
+    @patch("delivery.github.gh_json", return_value={"users": [], "teams": [{"slug": "bandit"}]})
+    @patch("delivery.upstream_outreach.inspect_pr")
+    @patch("delivery.upstream_outreach.gh_json")
+    def test_preflight_rechecks_team_even_when_pr_summary_omits_it(self, github, inspect, _requests):
+        github.return_value = {"requested_reviewers": [], "requested_teams": []}
+        inspect.return_value = {"state": "OPEN", "draft": False, "head": "head",
+                                "review": {"action": self.batch["gate"]}}
+        with self.assertRaisesRegex(ValueError, "Review already requested"):
+            confirm_live(self.batch)
+
     @patch("delivery.upstream_reviewers.gh_json")
     @patch("delivery.upstream_outreach.inspect_pr")
     @patch("delivery.upstream_outreach.gh_json")
-    def test_live_preflight_checks_mentions_on_later_inline_pages(self, github, inspect, discussion):
+    @patch("delivery.github.gh_json", return_value={"users": [], "teams": []})
+    def test_live_preflight_checks_mentions_on_later_inline_pages(self, _requests, github, inspect, discussion):
         github.return_value = {"requested_reviewers": [], "requested_teams": []}
         inspect.return_value = {"state": "OPEN", "draft": False, "head": "head",
                                 "review": {"action": self.batch["gate"]}}
@@ -64,9 +76,40 @@ class OutreachTests(unittest.TestCase):
     def test_uncertain_result_prevents_automatic_retry(self, github, _recent, _live):
         with tempfile.TemporaryDirectory() as root:
             state = Path(root)
+            (state / "coverage.json").write_text(json.dumps({
+                "example/repo": {"ci_requests": "welcome", "ci_guidance": "https://github.com/example/repo/issues/5"}
+            }))
             with self.assertRaisesRegex(RuntimeError, "uncertain"):
                 send(state, self.batch)
             self.assertEqual(read(state / "outreach-receipts.json", [])[0]["state"], "pending_confirmation")
             with self.assertRaisesRegex(ValueError, "recorded outreach attempt"):
                 send(state, self.batch)
             self.assertEqual(github.call_count, 1)
+
+    @patch("delivery.upstream_outreach.check_recent_manual_outreach", side_effect=AssertionError)
+    def test_ci_request_stops_before_network_if_policy_missing_or_changed(self, recent):
+        with tempfile.TemporaryDirectory() as root:
+            state = Path(root)
+            for policy in ('{}', '{"example/repo":{"ci_requests":"maintainer_managed"}}'):
+                (state / "coverage.json").write_text(policy)
+                with self.assertRaisesRegex(ValueError, "contact policy"):
+                    send(state, self.batch)
+            recent.assert_not_called()
+            self.assertFalse((state / "outreach-receipts.json").exists())
+
+    def test_scoped_preferences(self):
+        from delivery.upstream_reviewers import contact_allowed
+        record = {"ci_requests": "welcome", "ci_guidance": "https://github.com/example/repo/blob/main/CONTRIBUTING.md"}
+        coverage = {"Example/Repo": record}
+        def allowed(gate):
+            return contact_allowed(coverage, self.url, gate, "Maintainer")
+
+        self.assertTrue(allowed("await_approval"))
+        record["ci_requests"] = "maintainer_managed"
+        self.assertFalse(allowed("await_approval"))
+        self.assertTrue(allowed("await_maintainer_review"))
+        record["no_ping"] = ["maintainer"]
+        self.assertFalse(allowed("await_maintainer_review"))
+        self.assertTrue(contact_allowed(coverage, self.url, "await_maintainer_review", "other"))
+        record["no_ping"] = ["*"]
+        self.assertFalse(contact_allowed(coverage, self.url, "await_maintainer_review", "other"))

@@ -9,12 +9,12 @@ from .upstream_next import read, write
 
 
 def search(query):
-    # Keep large campaigns within GitHub query limits. Apply the
+    # Keep large public campaigns within GitHub query limits. Apply the
     # exact repository allowlist locally after verifying every author page.
     terms = query.split()
     scope = {t[5:].casefold() for t in terms if t.startswith("repo:")}
     if len(scope) > 10:
-        query = " ".join(t for t in terms if not t.startswith("repo:"))
+        query = " ".join(t for t in terms if not t.startswith("repo:")) + " is:public"
     args = ["api", "-X", "GET", "search/issues", "-f", f"q={query}", "-F", "per_page=100"]
     first = gh_json(*args)
     count = first["total_count"]
