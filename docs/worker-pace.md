@@ -23,6 +23,13 @@ that pace.json advances. Do not launch a second reporter or lane.
 ## Prepare the next patch
 
 Run `python3 -B -m delivery.pace.flow next` for the shortlist and recent outputs.
+The owner’s intake command with `--queue` also stores a private shortlist for
+the [native team](../.agents/skills/adl/references/team.md). It samples the latest
+ten open issues per eligible repo and three recent comments per issue. The
+native team checks the claim and freshness before reuse. Its standby work
+is advisory and separate from CLI ready jobs. CLI idle time excludes native
+agent activity.
+
 An idle lane can fill its three ready slots with four fresh items per comparison.
 Intake checks the ten latest open issues per eligible repo for changes, skips
 assigned issues and linked closing PRs, and prioritizes invitations. Verify

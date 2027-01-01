@@ -18,7 +18,10 @@ worker. Keep preparing the next contribution during verification and publication
 3. Read `python3 -B -m delivery.pace.flow next` and [stage the first eligible
    independent patch](../docs/worker-pace.md#prepare-the-next-patch) immediately.
    During intake, use `delivery.intake_activity "$state" --queue` with Python's
-   module runner. Check `recent` and all new worker outputs. Verify the most promising
+   module runner. Reuse its shared evidence through `delivery.pace.flow team`.
+   Refill from standby on each completion before broad scans. Prioritize
+   actionable PR follow-up, eligible patches and independent review alongside
+   one next-issue reproduction when available. Verify the most promising
    lead immediately. A reproducible, unclaimed issue with maintainer demand
    can move to implementation while the worker finishes discovery. Prepare other
    jobs while it runs. Prioritize independent eligible patches with failing

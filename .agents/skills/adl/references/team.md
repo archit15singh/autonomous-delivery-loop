@@ -10,19 +10,29 @@ supervisor, observer, goal or background scheduler.
 1. Reconcile the claim, pending intent, open agent handles, lane jobs,
    disk and service budgets. Use the host's agent list. Stop dispatch on
    warnings, incomplete receipts, failures or an uncertain claim.
-2. Reserve capacity for independent review of an imminent candidate. For
-   other free slots run this from the owner shell, passing the actual free
-   count and repeating `--busy` for the primary repo, assigned children,
-   manual investigations and exhausted leads with no fresh evidence.
+2. Check actionable reviews and eligible implementations first. Reserve an
+   independent reviewer when a candidate is imminent. During authorized
+   intake the owner runs `python3 -B -m delivery.intake_activity "$state" --queue`
+   once to populate `pace/leads.json` from authenticated GitHub batches. Keep
+   verifying other work during that fetch. Run this after intake and on each
+   completion with the actual free count. Repeat `--busy` for active repos
+   including manual investigations. Omit it when none are busy.
 
    ```sh
    python3 -B -m delivery.pace.flow team --slots "$free" --busy "$primary"
    ```
 
-   These are suggestions. Check the current instructions, coverage, holds,
-   invitations, duplicate work and project policy yourself. Rotate past
-   exhausted searches. Prefer a credible path to acceptance, a runnable
-   failing control and low verification time. A score never grants access.
+   Give each scout the returned issue, excerpts and evidence key. Treat
+   `standby` as an ordered reserve. Check existing coverage, prior searches,
+   full discussion, active claims, contribution rules, linked work and a
+   runnable local control before dispatch. Skip unsuitable hardware, stale
+   invitations and platform gaps. Keep the full roster for later review.
+   The owner supplies any missing authenticated reads. Avoid separate anonymous
+   API searches by every child. A maintainer comment is not approval.
+   If `refresh_intake` is true, refresh on the next eligible intake. The
+   snapshot expires after an hour or on restart. Never advance a cursor from
+   these sampled issues. If exhausted, check actionable PRs or targeted older
+   maintainer requests before broadening the search.
 3. Use native `spawn_agent` for independent tasks. Start multiple agents
    immediately when distinct work and capacity exist. Use fresh context
    with a scoped brief and the owner's Sol model where supported. One
@@ -31,8 +41,12 @@ supervisor, observer, goal or background scheduler.
    Never delegate a campaign shell, run ID, credentials or personal decisions.
 4. While verifying or publishing, keep a scout preparing the next viable
    contribution and another agent checking changed PRs when available.
-   On completion collect the result, verify it, close the agent and refill
-   immediately. Scale down for disk, memory, API or test contention.
+   On each completion update the private handoff with the result and
+   evidence, close the child and refill before the next bulk scan. Repeat
+   `--done "$evidence"` on the team command for reviewed discovery or
+   reproduction results only. This skips the same issue version on subsequent
+   refills. Preserve qualified work in proposals before retiring a lead.
+   Never mark a failed or incomplete investigation done. Scale down for disk, memory, API or test contention.
    Never block on all agents while an independent action is available.
 
 ## Assignment contract
@@ -46,6 +60,7 @@ change campaign files, acquire access, spend funds or delegate further.
 | Role | Return to Sol |
 | --- | --- |
 | Discovery | One unclaimed substantive issue, demand and duplicate links, reproduction and acceptance risks, or a specific reason to defer |
+| Reproduction | Confirm eligibility and reproduce the exact issue on a pinned base with a negative control, or return the first concrete blocker |
 | Follow-up | Current PR head, actionable review or CI evidence, smallest next step and blockers |
 | Implementation | Qualified isolated diff, base, file list, failing control, passing test and remaining risks |
 | Verification | Independent base versus candidate results at pinned revisions, boundary and negative controls, skips and logs |

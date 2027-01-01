@@ -1,11 +1,14 @@
 """Activity hints for repeat intake with optional claim-bound local screening."""
 import argparse
-from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 import subprocess
 
 from .portfolio import CONFIG, cursor, from_state
+from .run_state import record
 from .upstream_holds import hold_keys
 
 
@@ -33,7 +36,8 @@ def partition(focus, ledger, holds, proposals=None):
     return groups
 
 
-def query(repos):
+def query(repos, shared=False):
+    extra = "bodyText authorAssociation comments(last:3){nodes{authorAssociation bodyText url}}" if shared else ""
     fields = []
     for index, repo in enumerate(repos):
         org, name = map(json.dumps, repo.split("/"))
@@ -41,7 +45,8 @@ def query(repos):
           nameWithOwner
           issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt url title state assignees(first:1){totalCount}}}
           recent:issues(first:10,states:[OPEN],orderBy:{field:UPDATED_AT,direction:DESC}){
-            nodes{updatedAt url title state assignees(first:1){totalCount}
+            nodes{updatedAt url title state """ + extra + """
+                  assignees(first:1){totalCount}
                   closedByPullRequestsReferences(first:1){totalCount} labels(first:8){nodes{name}}}
           }
           pullRequests(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt url}}
@@ -69,12 +74,54 @@ def changes(repos, ledger, response):
     return result
 
 
-def fetch(repos, ledger):
+def lead(repo, issue):
+    """Only dispatch concrete, apparently unclaimed reports. Owner verifies live."""
+    url = issue.get("url", "")
+    if (issue.get("state") != "OPEN" or not re.fullmatch(re.escape(f"https://github.com/{repo}/issues/") + r"[1-9]\d*", url)
+            or issue.get("assignees", {}).get("totalCount") != 0
+            or issue.get("closedByPullRequestsReferences", {}).get("totalCount") != 0):
+        return None
+    labels = [item["name"].casefold() for item in issue["labels"]["nodes"]]
+    comments = issue["comments"]["nodes"]
+    title = issue["title"]
+    if {"duplicate", "wontfix", "invalid", "question", "support"} & set(labels):
+        return None
+    if re.search(r"(?i)\b(cuda|ptx|gpus?|rocm|nccl|kernels?)\b|^how (to|should|can|do)",
+                 " ".join([title, *labels])):
+        return None
+    claim = (r"(?i)\b(?:i(?:'|’)?m working on|i am working on|started working on|"
+             r"i(?:'|’)?ll (?:take|work on)|assign (?:it |this )?to me|already fixed|"
+             r"fixed (?:in|by) #|#?\d+ already does|opened (?:a |the )?pr)")
+    if any(re.search(claim, c["bodyText"]) for c in comments):
+        return None
+    demand = any(c["authorAssociation"] in {"OWNER", "MEMBER", "COLLABORATOR"} for c in [issue, *comments])
+    return dict(issue=url, title=title[:180], updated=issue["updatedAt"], labels=labels,
+                invited=bool({"help wanted", "contributions welcome", "contributions-welcome"} & set(labels)),
+                maintainer=demand, body=issue["bodyText"][:900],
+                comments=[dict(url=c["url"], text=c["bodyText"][:350]) for c in comments])
+
+
+def fetch(repos, ledger, backlog=None):
     activity = {}
-    for start in range(0, len(repos), 20):
-        batch = repos[start:start + 20]
-        raw = subprocess.check_output(["gh", "api", "graphql", "-f", "query=" + query(batch)])
-        activity.update(changes(batch, ledger, json.loads(raw)))
+    shared = backlog is not None
+    size = 5 if shared else 20
+
+    def read_batch(batch):
+        raw = subprocess.check_output(["gh", "api", "graphql", "-f", "query=" + query(batch, shared)])
+        return batch, json.loads(raw)
+
+    batches = [repos[i:i + size] for i in range(0, len(repos), size)]
+    with ThreadPoolExecutor(max_workers=3 if shared else 1) as pool:
+        for batch, response in pool.map(read_batch, batches):
+            activity.update(changes(batch, ledger, response))
+            if shared:
+                for i, repo in enumerate(batch):
+                    issues = response["data"][f"r{i}"]["recent"]["nodes"]
+                    backlog[repo] = [row for issue in issues if (row := lead(repo, issue))]
+                    # Keep the activity cursor and CLI evidence independent of team-only fields.
+                    for issue in activity[repo].get("recent", []):
+                        for key in ("bodyText", "authorAssociation", "comments"):
+                            issue.pop(key, None)
     return activity
 
 
@@ -100,11 +147,19 @@ def main():
         if "tier_sizes" in portfolio:
             monitored = {r["repository"] for r in queues["discovery"] if r["tier"] == 3}
             groups["monitor"] = [r for r in repos if r in monitored]
-    activity = fetch(repos, ledger)
+    backlog = {}
     if args.queue:
         from .campaign import owner_guard
         from .pace.flow import screen
         with owner_guard(args.state) as control:
+            claim = control["claimed_at"]
+    activity = fetch(repos, ledger, backlog if args.queue else None)
+    if args.queue:
+        with owner_guard(args.state) as control:
+            if control["claimed_at"] != claim:
+                raise ValueError("Claim changed during intake")
+            record(args.state / "pace" / "leads.json",
+                   dict(claim=claim, at=datetime.now(timezone.utc).isoformat(), repos=backlog))
             groups["screen"] = screen(args.state, control, activity)
     print(json.dumps(dict(**groups, activity=activity), indent=2))
 

@@ -1,4 +1,7 @@
 import json
+from contextlib import nullcontext
+from datetime import datetime, timezone
+from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -21,10 +24,12 @@ class TeamTests(TestCase):
             learning=dict(repositories=[dict(repository="org/b", recent_reviewed_merges=3)]))
         self.data.update({"merge-paths": {}, "pass": {}})
         self.brief = dict(warnings=[], unfinished=[], holds=[], last={}, options=["x"])
+        self.backlog = {r: [dict(issue=f"https://github.com/{r}/issues/1", updated="2027-01-01T12:00:00Z",
+                                 invited=False, maintainer=False, labels=[])] for r in repos}
         self.rows = [dict(repo="org/a", item="x", state="qualified", evidence="v")]
 
-    def next_tasks(self, slots=6, busy=()):
-        return plan(self.data, self.brief, self.jobs, self.rows, slots, busy)
+    def next_tasks(self, slots=6, busy=(), done=()):
+        return plan(self.data, self.brief, self.jobs, self.rows, slots, busy, self.backlog, done)
 
     def test_independent_priority_and_capacity(self):
         self.assertEqual([(t["role"], t["repo"]) for t in self.next_tasks(2)],
@@ -50,6 +55,56 @@ class TeamTests(TestCase):
         self.assertEqual(self.next_tasks(1)[0]["repo"], "org/b")
         self.rows[0]["evidence"] = "changed"
         self.assertEqual(self.next_tasks(1)[0]["role"], "follow-up")
+
+    def test_no_blind_dispatch_and_reopen_only_changed_reports(self):
+        self.rows.clear()
+        self.backlog["org/f"][0]["invited"] = True
+        task = self.next_tasks(1)[0]
+        self.assertEqual(task["repo"], "org/f")
+        done = {task["evidence"]}
+        self.assertEqual(self.next_tasks(1, done=done)[0]["repo"], "org/b")
+        self.backlog["org/f"][0]["updated"] = "2027-01-02T12:00:00Z"
+        self.assertEqual(self.next_tasks(1, done=done)[0]["repo"], "org/f")
+        self.brief["holds"].append(task["issue"])
+        self.assertEqual(self.next_tasks(1)[0]["repo"], "org/b")
+        self.backlog.clear()
+        self.assertEqual(self.next_tasks(), [])
+
+    def test_cpu_reproduction_beats_blind_search_and_respects_prior_work(self):
+        self.rows.clear()
+        self.backlog["org/c"][0]["body"] = "Reproduce on a GPU"
+        self.backlog["org/d"][0]["body"] = "Reproduce on Linux"
+        self.backlog["org/e"][0]["body"] = "Reproduce on Mac"
+        self.data["coverage"]["org/d"]["next_action"] = "#1 already covered"
+        task = self.next_tasks(1)[0]
+        self.assertEqual((task["role"], task["repo"]), ("reproduction", "org/e"))
+
+    def test_refill_reuses_snapshot_and_rejects_previous_claim(self):
+        from delivery.pace import flow
+        root = self.jobs
+        jobs = root / "pace" / "jobs"
+        jobs.mkdir(parents=True)
+        snapshot = dict(claim="first", at=datetime.now(timezone.utc).isoformat(), repos=self.backlog)
+        (jobs.parent / "leads.json").write_text(json.dumps(snapshot))
+        control = dict(claimed_at="first")
+        self.brief["observed_at"] = snapshot["at"]
+        for name, value in [("active", root), ("owner_guard", nullcontext(control)), ("load", self.data),
+                            ("build", self.brief), ("shortlist", [])]:
+            self.enterContext(patch.object(flow, name, return_value=value))
+
+        def call(*args):
+            with patch("sys.argv", ["flow", "team", "--slots", "1", *args]), patch("builtins.print") as output:
+                flow.main()
+                return json.loads(output.call_args.args[0])
+
+        first = call()
+        self.assertFalse(first["refresh_intake"])
+        second = call("--done", first["assignments"][0]["evidence"])
+        self.assertEqual(first["standby"], second["assignments"])
+        self.assertEqual(second, call())
+        control["claimed_at"] = "second"
+        self.assertTrue(call()["refresh_intake"])
+        self.assertFalse(call()["assignments"])
 
     def test_stale_or_unreconciled_stops_assignment(self):
         for key in ["warnings", "unfinished"]:

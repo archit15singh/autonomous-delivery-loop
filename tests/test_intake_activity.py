@@ -1,6 +1,6 @@
 import unittest
 
-from delivery.intake_activity import changes, partition, query
+from delivery.intake_activity import changes, partition, query, lead, fetch
 
 
 class ActivityTests(unittest.TestCase):
@@ -46,6 +46,27 @@ class ActivityTests(unittest.TestCase):
                    recent=dict(nodes=[fresh, old]), pullRequests=dict(nodes=[]))
         result = changes(["org/repo"], self.ledger, {"data": {"r0": row}})
         self.assertEqual(result["org/repo"], dict(issues=latest, recent=[fresh]))
+
+    def test_shared_evidence_excludes_competing_work_and_hardware(self):
+        issue = dict(url="https://github.com/org/repo/issues/1", state="OPEN", title="Parser regression",
+                     updatedAt="2026-12-23T08:40:25Z", bodyText="input", authorAssociation="NONE",
+                     labels=dict(nodes=[dict(name="Help Wanted")]), comments=dict(nodes=[]),
+                     assignees=dict(totalCount=0), closedByPullRequestsReferences=dict(totalCount=0))
+        self.assertTrue(lead("org/repo", issue)["invited"])
+        for change in [dict(title="CUDA kernel"), dict(assignees=dict(totalCount=1)),
+                       dict(closedByPullRequestsReferences=dict(totalCount=1)), dict(state="CLOSED"),
+                       dict(comments=dict(nodes=[dict(bodyText="I’m working on this")]))]:
+            self.assertIsNone(lead("org/repo", issue | change))
+        source = dict(nameWithOwner="org/repo", issues=dict(nodes=[]), pullRequests=dict(nodes=[]),
+                      recent=dict(nodes=[issue]))
+        import json
+        from unittest.mock import patch
+        backlog = {}
+        with patch("delivery.intake_activity.subprocess.check_output",
+                   return_value=json.dumps(dict(data=dict(r0=source)))) as api:
+            self.assertEqual(fetch(["org/repo"], self.ledger, backlog), {"org/repo": {}})
+            self.assertIn("comments(last:3)", api.call_args.args[0][-1])
+        self.assertEqual(backlog["org/repo"][0]["body"], "input")
 
     def test_candidate_only_history_does_not_hide_independent_issues(self):
         row = self.ledger["org/repo"]

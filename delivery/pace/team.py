@@ -1,12 +1,13 @@
 """Read-only suggestions for the owner's native agents. No leases or publication."""
 import json
+import re
 
 from delivery.intake_activity import partition
 from delivery.portfolio import intake
 from delivery.upstream_brief import version
 
 
-def plan(data, brief, jobs, candidates, slots, busy):
+def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=()):
     if slots < 1:
         raise ValueError("Provide the number of free agent slots")
     if brief["warnings"] or brief["unfinished"] or not data.get("portfolio"):
@@ -56,25 +57,40 @@ def plan(data, brief, jobs, candidates, slots, busy):
     eligible = set(partition(focus, ledger, holds, data["proposals"])["discovery"])
     queues, _ = intake(focus, ledger, holds, data["portfolio"], data["queue"],
                        data["merge-paths"], data["learning"], data["pass"])
-    # Preserve portfolio ordering among peers. Prefer qualified leads and active reviewers.
-    leads = {}
-    for lead in queues["autonomous"]:
-        if lead["issue"].casefold() not in holds:
-            leads.setdefault(lead["repository"], lead)
-
-    def priority(row):
-        return (row["repository"] not in leads, row.get("history", {}).get("reviewed_merges", 0) < 2)
-
-    for row in sorted(queues["discovery"], key=priority):
+    # Keep portfolio order for ties. An empty snapshot never launches blind searches.
+    qualified = {row["issue"] for row in queues["autonomous"]}
+    pool = []
+    for row in queues["discovery"]:
         repo = row["repository"]
         if repo not in eligible or repo.casefold() in used:
             continue
         history = row.get("history", {})
-        assignments.append(dict(role="discovery", repo=repo, cursor=ledger[repo]["cursor"],
-                                issue=leads.get(repo, {}).get("issue"),
-                                reviewed_merges=history.get("reviewed_merges", 0),
-                                response_percent=history.get("response_percent")))
-        used.add(repo.casefold())
+        for lead in (backlog or {}).get(repo, []):
+            url = lead["issue"]
+            key = version([url, lead["updated"]])
+            number = url.rsplit("/", 1)[-1]
+            if (key in done or url.casefold() in holds
+                    or re.search(rf"#{number}\b", ledger[repo].get("next_action", ""))):
+                # Existing coverage has an explicit wake condition. Check it separately.
+                continue
+            body = lead.get("body", "")
+            if re.search(r"(?i)\b(cuda|gpus?|ptx|nccl|rocm|device-side|simt|tensor cores?)\b", lead.get("title", "") + " " + body):
+                continue
+            if re.search(r"(?i)\b(license|licensing)\b", lead.get("title", "")):
+                continue
+            repro = bool(re.search(r"(?i)reproduc|expected behavior|code sample|```", body))
+            priority = (url in qualified, repro, lead["invited"], lead["maintainer"],
+                        "bug" in lead["labels"], history.get("reviewed_merges", 0) >= 2,
+                        lead["updated"])
+            role = "reproduction" if repro else "discovery"
+            pool.append((priority, dict(role=role, repo=repo, cursor=ledger[repo]["cursor"],
+                                        evidence=key, **lead)))
+    for _, task in sorted(pool, key=lambda pair: pair[0], reverse=True):
+        repo = task["repo"].casefold()
+        if repo in used:
+            continue
+        assignments.append(task)
+        used.add(repo)
         if len(assignments) == slots:
             break
     return assignments

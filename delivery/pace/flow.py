@@ -130,6 +130,8 @@ def main():
     team = commands.add_parser("team", help="Suggest disjoint work for free native agents")
     team.add_argument("--slots", type=int, required=True)
     team.add_argument("--busy", action="append", default=[], metavar="OWNER/REPO")
+    team.add_argument("--done", action="append", default=[], metavar="EVIDENCE",
+                      help="Retire a reviewed discovery version until the issue changes")
     patch = commands.add_parser("patch")
     for key in ("primary", "item", "base"):
         patch.add_argument("--" + key, required=True)
@@ -139,13 +141,30 @@ def main():
     state = active()
     if args.action == "team":
         from .team import plan
+        from delivery.run_state import record
         with owner_guard(state) as control:
             data = load(state)
             brief = build(data, datetime.now(timezone.utc))
-            assignments = plan(data, brief, state / "pace/jobs", shortlist(data, brief), args.slots, args.busy)
+            pace = state / "pace"
+            source = pace / "leads.json"
+            snapshot = json.loads(source.read_text()) if source.exists() else {}
+            fresh = (snapshot.get("claim") == control["claimed_at"] and
+                     0 <= (datetime.now(timezone.utc) - datetime.fromisoformat(snapshot["at"])).total_seconds() < 3600)
+            retired = pace / "reviewed-leads.json"
+            done = set(json.loads(retired.read_text())) if retired.exists() else set()
+            if args.slots < 1:
+                raise ValueError("Provide a positive free slot count")
+            if args.done:
+                if any(len(key) != 20 or set(key) - set("0123456789abcdef") for key in args.done):
+                    raise ValueError("Use discovery evidence keys")
+                done.update(args.done)
+                record(retired, sorted(done))
+            rows = plan(data, brief, pace / "jobs", shortlist(data, brief), args.slots * 2,
+                        args.busy, snapshot["repos"] if fresh else {}, done)
             print(json.dumps(dict(claimed_at=control["claimed_at"], observed_at=brief["observed_at"],
                                   warnings=brief["warnings"], unfinished=brief["unfinished"],
-                                  assignments=assignments)))
+                                  refresh_intake=not fresh, assignments=rows[:args.slots],
+                                  standby=rows[args.slots:])))
         return
     if args.action == "patch":
         print(json.dumps(stage(state, args, sys.stdin.read().strip())))
