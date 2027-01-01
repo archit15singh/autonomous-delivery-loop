@@ -7,9 +7,9 @@ Keep one publishing owner and one serial worker. No parallel supervisor chat.
 1. Check the canonical checkout against fetched origin/main. Preserve local
    edits. Read the binding, status, authorization, holds, pending work and
    cutoff. Verify previous processes stopped. Never compete with a live owner.
-   On an authorized resume use the current owner thread UUID, privately export
+   On start or explicit resume use the current owner thread UUID, privately export
    the new ADL_RUN_ID and verify the claim. A pause or lost claim stops work.
-2. Follow [worker setup](../docs/worker-pace.md) for one visible worker with
+2. After verifying the claim, follow [worker setup](../docs/worker-pace.md) for one visible worker with
    built-in reporting. Verify the lane, reporter and claim before relying on
    them. Reconcile old receipts and resume the pending choice. Refresh stale
    evidence before public actions. Keep one queue observer.

@@ -45,12 +45,11 @@ A pause or lost claim ends your authority immediately.
    If campaign status lists a pending GPU job, [check its exact version](../docs/gpu-testing.md)
    and collect completed evidence before resubmission. Keep doing independent work.
 2. **Choose.** Refresh stale observations and recover any running helper by handle. At each choice and helper completion,
-   dispatch the next independent [Sol worker](../docs/autonomous-campaign.md#on-demand-worker)
-   task before continuing the primary task. Prioritize an eligible patch in another
+   check the [default worker queue](../docs/worker-pace.md) and dispatch
+   independent work under the [pace procedure](pace.md). Prioritize an eligible patch in another
    repository, then investigate fresh feedback, CI evidence or intake in parallel.
-   When using the [local worker queue](../docs/worker-pace.md), stage up to
-   three ready jobs and three reserve investigations before builds or context
-   compaction. Refill at one waiting job. Prefer a focused patch with
+   Stage up to three ready jobs and three reserve investigations before
+   builds or context compaction. Refill at one waiting job. Prefer a focused patch with
    regression controls, then group related fresh evidence for comparison.
    Never repeat unchanged analysis or wait for a helper while other work is ready. Keep one owner for all campaign and public writes.
    Use the [ADL skill](../.agents/skills/adl/SKILL.md)
@@ -126,7 +125,10 @@ A pause or lost claim ends your authority immediately.
    merges. Use .adl/linkedin/venv/bin/python
    for capture. Verify the profile, evidence, images, alt text and public permalink.
    Never delay upstream work for a post.
-6. **Continue.** Compare with the last attempt. Record the outcome or new
+6. **Continue.** Save the [pace meter](../docs/worker-pace.md) after each pass.
+   Check idle gaps and verified outcomes. If useful work waited, identify
+   the cause, adjust dispatch or preparation and check the next window.
+   Compare with the last attempt. Record the outcome or new
    evidence that changed the next action. A verified wait needs a current
    poll of a live handle. Treat repeated unchanged scans as no progress.
    Before retrying, check inputs, permissions, exit status and dependencies.

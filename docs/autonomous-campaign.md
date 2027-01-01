@@ -22,7 +22,7 @@ Neither command changes personal defaults.
 Use one owner by default. Keep final verification, campaign decisions and
 all external writes with that owner. Export the current `ADL_RUN_ID` for
 every campaign helper. A single helper slot is shared by the
-[on-demand worker](#on-demand-worker) and the advisory tasks below. Use the local watcher below for unchanged scans. When a
+[queued worker](worker-pace.md), its [direct fallback](#on-demand-worker) and the advisory tasks below. Use the local watcher below for unchanged scans. When a
 separate judgment is needed, pipe a focused question and relevant evidence
 to one ephemeral read-only helper, for example
 `python3 -B -m delivery.adl_codex triage < "$pass_dir/question.txt"`.
@@ -53,6 +53,9 @@ records. At a planned session change, follow the handoff procedure first.
 
 ## On-demand worker
 
+Use the [queued worker](worker-pace.md) by default. Use direct dispatch
+only if the queue is unavailable and the claim is valid. Record the reason
+and confirm no lane or other helper is running before switching.
 Fill the second Sol Medium slot whenever independent work is ready.
 Dispatch before long tests or scans and refill on completion. Prefer an
 eligible patch in a different repository. Otherwise send a fresh, scoped
@@ -108,7 +111,8 @@ checkout before taking action. Never select the newest directory by guesswork.
 
 ## Start or resume
 
-1. Read `status` and the current authorization. Use the returned `state` path
+1. Follow the [default pace procedure](../prompts/pace.md) from preflight
+   through shutdown. Read `status` and the current authorization. Use the returned `state` path
    as `$state`. Reconcile the previous owner, job handles and receipts. If
    another agent is running, report its status. For a stopped session still
    marked running, follow the pause procedure first and confirm shutdown.
@@ -120,7 +124,9 @@ checkout before taking action. Never select the newest directory by guesswork.
    shell use `export ADL_RUN_ID="$run_id"`. Verify ownership with
    `python3 -B -m delivery.campaign check`. Never reuse a revoked claim.
 3. On authorized goal activation, start or resume the host's native goal
-   with the tracked goal prompt and verify its state. Run the loop while
+   with the tracked goal prompt and verify its state. Reuse an active goal.
+   Start or recover the [queued session](worker-pace.md#local-setup)
+   and verify the worker and reporter. Run the loop while
    claimed. The CLI alone does not launch Codex. Use
    `sh scripts/monitor-upstream-queue.sh "$state" --observe-only` for a
    single GitHub scan when due. Keep just one observer.

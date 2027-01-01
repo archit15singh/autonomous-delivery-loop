@@ -43,8 +43,8 @@ def main():
         os.execvp("codex", [
             "codex", "--model", OWNER, "-c", 'model_reasoning_effort="medium"',
             "-c", "model_auto_compact_token_limit=64000",
-            f"{task.title()} ADL. Follow docs/autonomous-campaign.md, prompts/goal.md "
-            "and prompts/loop.md. Check ownership, authority and cutoff before acting.",
+            f"{task.title()} ADL. Use .agents/skills/adl/SKILL.md and prompts/pace.md "
+            "before claiming. Check ownership, authority and cutoff before acting.",
         ])
     if sys.stdin.isatty():
         parser.error("Pipe a focused question and evidence on stdin")

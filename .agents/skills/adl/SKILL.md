@@ -5,7 +5,12 @@ description: Run or evaluate an ADL upstream contribution campaign in delivery-p
 
 Maximize meaningful contributions accepted upstream. Preserve trust with maintainers. Count distinct verified merges, separate from openings, retries and work staged locally. Avoid cosmetic splitting.
 
-For live work use the [operator guide](../../../docs/autonomous-campaign.md) and [pass protocol](../../../prompts/loop.md). A request for status, replay or design grants no live authority. In replay, reason only from the supplied historical evidence and mark missing facts unknown.
+## Run the campaign
+
+- On pause, immediately run `python3 -B -m delivery.campaign pause` from the canonical checkout and [verify shutdown](../../../docs/autonomous-campaign.md#pause-and-hand-off). A lost claim stops work. Never resume from a stale goal.
+- For status, replay or design, stay read-only. For replay use only supplied evidence and mark missing facts unknown.
+- On explicit start or resume, read and follow the [default pace procedure](../../../prompts/pace.md) before claiming. Use the [operator guide](../../../docs/autonomous-campaign.md#start-or-resume) to verify authority and ownership. After claiming, verify one visible queued worker and its built-in reporter before dispatch. Keep the owner working independently.
+- On recovery, recheck ownership first. Reconcile the existing worker, queue and receipts using the same pace procedure. Continue the [pass protocol](../../../prompts/loop.md) only under a valid claim.
 
 ## Apply standing approval
 

@@ -1,6 +1,6 @@
 # Keep one independent worker supplied
 
-Use this optional queue from the canonical checkout after claiming the campaign.
+Use this default queue from the canonical checkout after claiming the campaign.
 Keep the existing [owner and helper limits](autonomous-campaign.md#on-demand-worker).
 Use one lane total. Reconcile prior work and stop an older consumer before switching.
 
@@ -62,7 +62,7 @@ SQLite index and rollout files, zstd for compressed logs and the model rate
 estimates in meter.py. Verify rates before interpreting estimated credits.
 Missing usage or an immature cohort limits cost and merge comparisons.
 
-Run `python3 -B -m delivery.pace.local_report` for rolling 5, 15 and 30 minute
+The session’s built-in reporter records rolling 5, 15 and 30 minute
 windows in pace.json, with change records and 15-minute summaries in
 pace-history.jsonl. Use `python3 -B -m delivery.pace.pace 900` to wait for
 pass, scan, failure or control changes between summaries. Both use local

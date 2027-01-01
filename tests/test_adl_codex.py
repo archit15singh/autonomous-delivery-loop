@@ -40,6 +40,9 @@ else:
             self.assertIn('model_reasoning_effort="medium"', args)
             self.assertIn("model_auto_compact_token_limit=64000", args)
             self.assertTrue(args[-1].startswith(task.title() + " ADL."))
+            for path in (".agents/skills/adl/SKILL.md", "prompts/pace.md"):
+                self.assertIn(path, args[-1].split())
+                self.assertTrue(Path(path).is_file())
 
     def test_empty_request_or_failed_helper_cannot_give_advice(self):
         self.fake.write_text("#!/bin/sh\nexit 42\n")
