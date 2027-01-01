@@ -11,7 +11,9 @@ that needs CUDA. Spend $0. Keep external reproductions separate from upstream CI
 Follow the [model and context procedure](../docs/autonomous-campaign.md#model-and-context).
 Run one Sol Medium owner. Keep independent work moving in parallel with the
 [queued Sol worker](pace.md) on every authorized run.
-Allow one helper at a time, with ADL_RUN_ID set on the launcher. Keep the
+Orchestrate the [native delivery team](../.agents/skills/adl/references/team.md)
+for parallel assignments and independent review. The CLI worker and direct
+CLI helpers share one slot. Set ADL_RUN_ID only on their launcher. Keep the
 owner working and verify the candidate before acting. Count all helper
 receipts in the usage report. Route bounded triage to
 `delivery.adl_codex triage`, changed CI interpretation to `monitor`, difficult

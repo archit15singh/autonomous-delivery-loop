@@ -2,7 +2,9 @@
 
 Use this procedure only for an explicitly authorized run. Follow the [campaign
 goal](goal.md), [pass loop](loop.md) and [operator guide](../docs/autonomous-campaign.md).
-Keep one publishing owner and one serial worker. No parallel supervisor chat.
+Sol is the single publishing owner. Follow the [native team procedure](../.agents/skills/adl/references/team.md)
+at startup and every refill. Dispatch native agents alongside one serial CLI
+worker. Keep preparing the next contribution during verification and publication.
 
 1. Check the canonical checkout against fetched origin/main. Preserve local
    edits. Read the binding, status, authorization, holds, pending work and

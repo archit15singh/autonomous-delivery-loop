@@ -21,7 +21,8 @@ Neither command changes personal defaults.
 
 Use one owner by default. Keep final verification, campaign decisions and
 all external writes with that owner. Export the current `ADL_RUN_ID` for
-every campaign helper. A single helper slot is shared by the
+the CLI helper launcher only. Follow the [native team procedure](../.agents/skills/adl/references/team.md)
+for parallel tasks without sharing the run ID. A single CLI slot is shared by the
 [queued worker](worker-pace.md), its [direct fallback](#on-demand-worker) and the advisory tasks below. Use the local watcher below for unchanged scans. When a
 separate judgment is needed, pipe a focused question and relevant evidence
 to one ephemeral read-only helper, for example
@@ -64,7 +65,7 @@ question and evidence to the read-only worker in the background:
 Track the handle and revision. Verify findings before use. Skip unchanged
 inputs, held items and polling. Leave the slot idle when nothing qualifies.
 
-For patches use the worker command instead of a second goal or native child. It accepts a qualified or implementation proposal, a failing
+For direct CLI patches use the worker command. It accepts a qualified or implementation proposal, a failing
 PR, requested changes or a branch refresh. Apply the usual approval, hold,
 project, disk and issue coverage checks first. Check the local repository
 identity and exact upstream revision, including the live PR head for repairs.
@@ -79,7 +80,7 @@ python3 -B -m delivery.adl_codex worker --primary "$owner_repo" --item "$item" \
 Use a tracked background process, save its handle, item, base and output
 path in the handoff, then continue the primary task. Reuse the handle after
 recovery. Do not wait, release ownership or retry the same assignment while
-it runs. A busy slot means continue solo. The worker gets a disposable
+it runs. A busy CLI slot leaves native tasks available. The worker gets a disposable
 checkout, no campaign claim, no network tools and no children. It checks
 the claim at five-second intervals and discards the patch on lost ownership,
 stale evidence or changes outside the file list. On pause revoke ownership
@@ -243,7 +244,8 @@ specific decision or evidence needed.
 Run `python3 -B -m delivery.campaign pause` first. This revokes local ownership.
 Check the returned GPU record. For any outstanding private job follow the
 [cancellation procedure](gpu-testing.md#pause-or-recover) and verify it separately.
-Stop only campaign-owned workers, observer and wake automation. Preserve
+Stop only campaign-owned workers, observer and wake automation. Interrupt
+and close native children through the owner host and verify their status. Preserve
 receipts, job references and any in-flight results. Pause the native goal
 in its owning session. Verify local status and each host handle separately.
 Report incomplete shutdown if any remain active or inaccessible. A fresh

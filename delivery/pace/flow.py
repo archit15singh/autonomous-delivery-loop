@@ -127,6 +127,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("next")
+    team = commands.add_parser("team", help="Suggest disjoint work for free native agents")
+    team.add_argument("--slots", type=int, required=True)
+    team.add_argument("--busy", action="append", default=[], metavar="OWNER/REPO")
     patch = commands.add_parser("patch")
     for key in ("primary", "item", "base"):
         patch.add_argument("--" + key, required=True)
@@ -134,6 +137,16 @@ def main():
     patch.add_argument("--allow", action="append", required=True)
     args = parser.parse_args()
     state = active()
+    if args.action == "team":
+        from .team import plan
+        with owner_guard(state) as control:
+            data = load(state)
+            brief = build(data, datetime.now(timezone.utc))
+            assignments = plan(data, brief, state / "pace/jobs", shortlist(data, brief), args.slots, args.busy)
+            print(json.dumps(dict(claimed_at=control["claimed_at"], observed_at=brief["observed_at"],
+                                  warnings=brief["warnings"], unfinished=brief["unfinished"],
+                                  assignments=assignments)))
+        return
     if args.action == "patch":
         print(json.dumps(stage(state, args, sys.stdin.read().strip())))
         return

@@ -14,6 +14,11 @@ Maximize meaningful contributions accepted upstream. Preserve trust with maintai
 
 ## Keep independent work moving
 
+On authorized runs, orchestrate the [native delivery team](references/team.md).
+Spawn independent sub-agents, overlap preparation with verification and publication,
+and require a different reviewer before publishing. Reconcile children after
+recovery and stop them on pause or claim loss. Only the owner publishes.
+
 On every claimed pass, run `python3 -B -m delivery.pace.flow next` alongside the saved brief.
 Check cached screens and pending patches first. As soon as an independent fix is qualified,
 [stage the patch](../../../docs/worker-pace.md#prepare-the-next-patch) before longer owner work.

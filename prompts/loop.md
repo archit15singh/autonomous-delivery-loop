@@ -45,6 +45,7 @@ A pause or lost claim ends your authority immediately.
    If campaign status lists a pending GPU job, [check its exact version](../docs/gpu-testing.md)
    and collect completed evidence before resubmission. Keep doing independent work.
 2. **Choose.** Refresh stale observations and recover any running helper by handle. At each choice and helper completion,
+   reconcile and refill the [native team](../.agents/skills/adl/references/team.md),
    check the [default worker queue](../docs/worker-pace.md) and dispatch
    independent work under the [pace procedure](pace.md). Prioritize an eligible patch in another
    repository, then investigate fresh feedback, CI evidence or intake in parallel.

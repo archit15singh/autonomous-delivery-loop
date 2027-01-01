@@ -45,7 +45,8 @@ def main():
             "codex", "--model", OWNER, "-c", 'model_reasoning_effort="medium"',
             "-c", "model_auto_compact_token_limit=64000",
             f"{task.title()} ADL. Use .agents/skills/adl/SKILL.md and prompts/pace.md "
-            "before claiming. Check ownership, authority and cutoff before acting.",
+            "before claiming. Check ownership, authority and cutoff before acting. "
+            "Orchestrate independent native sub-agents under the ADL team procedure.",
         ])
     if sys.stdin.isatty():
         parser.error("Pipe a focused question and evidence on stdin")

@@ -1,8 +1,8 @@
-# Keep one independent worker supplied
+# Keep the CLI worker supplied alongside the native team
 
 Use this default queue from the canonical checkout after claiming the campaign.
 Keep the existing [owner and helper limits](autonomous-campaign.md#on-demand-worker).
-Use one lane total. Reconcile prior work and stop an older consumer before switching.
+Use one CLI lane alongside the [native team](../.agents/skills/adl/references/team.md). Reconcile prior work and stop an older consumer before switching.
 
 ## Local setup
 
