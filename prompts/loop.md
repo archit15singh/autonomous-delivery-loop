@@ -5,8 +5,20 @@ Read [the goal](goal.md) on activation, recovery or scope change. Use the
 A pause or lost claim ends your authority immediately.
 
 1. **Recover.** Check ownership with `python3 -B -m delivery.campaign check`.
-   Read `python3 -B -m delivery.campaign status` and a fresh
-   `python3 -B -m delivery.upstream_next "$state" brief`. Check cutoff, holds,
+   Read `python3 -B -m delivery.campaign status`. Save a fresh full brief
+   in a private temporary directory and display only the summary first.
+
+   ```sh
+   pass_dir=$(mktemp -d) || exit 1
+   python3 -B -m delivery.upstream_next "$state" brief > "$pass_dir/first.json" &&
+     python3 -B -m delivery.upstream_brief "$pass_dir/first.json"
+   ```
+
+   Stop on read errors. Append item IDs to the display command for details.
+   Use full files for notes, refresh after intent and inspect changed heads.
+   Check the full scope on recovery or scope change. Keep logs on disk and
+   read relevant excerpts. Follow the [model routes](../docs/autonomous-campaign.md#model-and-context)
+   for bounded subtasks. Check cutoff, holds,
    warnings, scan freshness, pending intent and unfinished receipts.
    A fresh scan can reuse merged rows. Check `scan_cached_merges` (null means
    unknown). On pause or resume verify the owner claim, native goal and any

@@ -8,6 +8,12 @@ for meaningful, reproducible improvements that maintainers can merge.
 Use [GPU testing](../docs/gpu-testing.md) only for authorized public ML work
 that needs CUDA. Spend $0. Keep external reproductions separate from upstream CI.
 
+Follow the [model and context procedure](../docs/autonomous-campaign.md#model-and-context).
+Use Sol Medium for the owner and implementation. Route bounded triage to
+`delivery.adl_codex triage`, changed CI interpretation to `monitor`, difficult
+architecture to `design` and substantial final review to `review`. Skip a helper
+when a deterministic check suffices. Never spawn a replacement owner.
+
 Prioritize actionable PR feedback, fixable CI and ready handoffs. For new
 work follow [portfolio selection](../docs/portfolio.md) when configured.
 Give priority to NVIDIA, OpenAI and Anthropic and high-impact AI infrastructure.

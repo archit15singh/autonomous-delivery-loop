@@ -79,9 +79,11 @@ def grader_permissions(protected):
 
 
 def run_codex(*, cwd, prompt, model, timeout, events, role, result=None, schema=None,
-              env=None, subagents=0, launcher=None, protected=()):
+              env=None, subagents=0, launcher=None, protected=(), effort="medium"):
     """Return the local process exit status, or 124 after killing a timed-out group."""
     check_local_runner(env)
+    if effort not in ("low", "medium"):
+        raise ValueError("Expected low or medium effort")
     if role not in ("writer", "reviewer", "judge"):
         raise ValueError(f"unknown local Codex role: {role}")
     check_subagents(subagents, role)
@@ -100,7 +102,7 @@ def run_codex(*, cwd, prompt, model, timeout, events, role, result=None, schema=
         "-c", "sandbox_workspace_write.network_access=false",
         "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
         "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
-        "-c", 'model_reasoning_effort="medium"',
+        "-c", f'model_reasoning_effort="{effort}"',
         "--disable", "multi_agent_v2",
         "--enable" if subagents else "--disable", "multi_agent",
     ]

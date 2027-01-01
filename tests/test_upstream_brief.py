@@ -53,6 +53,32 @@ class BriefTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def test_compact_view_preserves_pending_head_and_never_serves_as_snapshot(self):
+        brief = self.cli("brief")
+        brief["last"] = {"choice": PR, "head": "old", "result": None}
+        brief["unfinished"] = [{"id": PR, "action": "push"}]
+        full = self.state / "full.json"
+        write(full, brief)
+        cmd = [sys.executable, "-B", "-m", "delivery.upstream_brief", full]
+        view = json.loads(subprocess.check_output(cmd))
+        for key in ("last", "unfinished", "holds", "authorization", "warnings", "options",
+                    "review", "changed", "decisions", "free_bytes", "cutoff"):
+            self.assertEqual(view[key], brief[key])
+        self.assertEqual(view["items"], {PR: brief["items"][PR]})
+        self.assertNotIn("versions", view)
+        write(self.state / "display", view)
+        self.assertIn("Expected a saved brief", self.cli("note", PR, "--snapshot", self.state / "display",
+                      "--reason", "Review", "--wake", "CI", "--dry-run", fails=True))
+        detail = json.loads(subprocess.check_output([*cmd, IDEA]))
+        self.assertEqual(detail["items"][IDEA], brief["items"][IDEA])
+        self.assertEqual(json.loads(full.read_text()), brief)
+
+    def test_wait_ignores_recency_but_wakes_for_portfolio(self):
+        from delivery.campaign import signal
+        report = self.cli("brief")
+        self.assertEqual(signal(report), signal(dict(report, observed_at="later", free_bytes=123)))
+        self.assertNotEqual(signal(report), signal(dict(report, portfolio={"version": "new"})))
+
     def snapshot(self, *args):
         brief = self.cli("brief", *args)
         write(self.state / "seen", brief)

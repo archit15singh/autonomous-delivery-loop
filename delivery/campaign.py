@@ -91,8 +91,11 @@ def mutation(state, *, reconcile=False):
 
 
 def signal(report):
-    return version([report[k] for k in ("versions", "options", "intake", "holds", "unfinished",
-                                       "warnings", "authorization", "cutoff")])
+    keys = ("versions", "options", "intake", "holds", "unfinished", "warnings", "authorization", "cutoff")
+    facts = [report[k] for k in keys]
+    if "portfolio" in report:
+        facts.append(report["portfolio"])
+    return version(facts)
 
 
 def audit_ready(state, data, report, now, early):
