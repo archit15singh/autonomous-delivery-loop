@@ -9,8 +9,7 @@ Use [GPU testing](../docs/gpu-testing.md) only for authorized public ML work
 that needs CUDA. Spend $0. Keep external reproductions separate from upstream CI.
 
 Follow the [model and context procedure](../docs/autonomous-campaign.md#model-and-context).
-Run one Sol Medium owner. When a separate substantial repair or qualified
-implementation can proceed in a different repository, use the
+Run one Sol Medium owner. Keep independent work moving in parallel with the
 [on-demand Sol worker](../docs/autonomous-campaign.md#on-demand-worker).
 Allow one helper at a time, with ADL_RUN_ID set on the launcher. Keep the
 owner working and verify the candidate before acting. Count all helper
