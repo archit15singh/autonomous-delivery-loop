@@ -9,7 +9,12 @@ Use [GPU testing](../docs/gpu-testing.md) only for authorized public ML work
 that needs CUDA. Spend $0. Keep external reproductions separate from upstream CI.
 
 Follow the [model and context procedure](../docs/autonomous-campaign.md#model-and-context).
-Use Sol Medium for the owner and implementation. Route bounded triage to
+Run one Sol Medium owner. When a separate substantial repair or qualified
+implementation can proceed in a different repository, use the
+[on-demand Sol worker](../docs/autonomous-campaign.md#on-demand-worker).
+Allow one helper at a time, with ADL_RUN_ID set on the launcher. Keep the
+owner working and verify the candidate before acting. Count all helper
+receipts in the usage report. Route bounded triage to
 `delivery.adl_codex triage`, changed CI interpretation to `monitor`, difficult
 architecture to `design` and substantial final review to `review`. Skip a helper
 when a deterministic check suffices. Never spawn a replacement owner.
