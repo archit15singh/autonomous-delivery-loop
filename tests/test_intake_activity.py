@@ -38,6 +38,15 @@ class ActivityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             changes(["org/repo"], self.ledger, {"errors": ["partial"]})
 
+    def test_recent_open_issues_survive_a_newer_closed_issue(self):
+        old = dict(updatedAt="2026-12-23T08:40:25Z")
+        fresh = dict(updatedAt="2026-12-23T08:40:26Z", state="OPEN")
+        latest = dict(updatedAt="2026-12-23T08:40:27Z", state="CLOSED")
+        row = dict(nameWithOwner="org/repo", issues=dict(nodes=[latest]),
+                   recent=dict(nodes=[fresh, old]), pullRequests=dict(nodes=[]))
+        result = changes(["org/repo"], self.ledger, {"data": {"r0": row}})
+        self.assertEqual(result["org/repo"], dict(issues=latest, recent=[fresh]))
+
     def test_candidate_only_history_does_not_hide_independent_issues(self):
         row = self.ledger["org/repo"]
         row["proposals"] = "proposal:a proposal:b"

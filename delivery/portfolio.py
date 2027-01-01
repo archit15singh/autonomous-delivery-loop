@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import re
 
-from .responsiveness import next_opening, signals
+from .responsiveness import signals
 from .upstream_holds import hold_keys
 from .work_intake import ISSUE_URL
 
@@ -219,7 +219,7 @@ def intake(focus, ledger, holds, portfolio, queue, paths, learning, checkpoint):
     evidence = signals(queue, paths or {}, learning, checkpoint, portfolio.get("rejections"),
                        focus.get("author", "")) if queue else {}
     queues = rank(focus, ledger, holds, portfolio, evidence)
-    return queues, next_opening(queue) if queue else None
+    return queues, None  # Retain the nullable next_opening field for existing clients.
 
 
 def from_state(state, focus, ledger, holds, portfolio):

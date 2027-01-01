@@ -16,7 +16,9 @@ Keep one publishing owner and one serial worker. No parallel supervisor chat.
 3. Read `python3 -B -m delivery.pace.flow next` and [stage the first eligible
    independent patch](../docs/worker-pace.md#prepare-the-next-patch) immediately.
    During intake, use `delivery.intake_activity "$state" --queue` with Python's
-   module runner. Read only changed rows and the worker's bounded findings. Prepare other
+   module runner. Check `recent` and all new worker outputs. Verify the most promising
+   lead immediately. A reproducible, unclaimed issue with maintainer demand
+   can move to implementation while the worker finishes discovery. Prepare other
    jobs while it runs. Prioritize independent eligible patches with failing
    cases and controls. Group related fresh investigations. Skip leads already
    covered by another PR unless there is a concrete unresolved question.

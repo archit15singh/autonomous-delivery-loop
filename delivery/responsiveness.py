@@ -3,14 +3,6 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 
 
-def next_opening(queue):
-    """After two openings in an hour, spend remaining time on follow-up and proof."""
-    now = datetime.fromisoformat(queue["observed_at"])
-    recent = sorted(datetime.fromisoformat(r["created_at"]) for r in queue["pull_requests"]
-                    if r.get("created_at") and now - timedelta(hours=1) < datetime.fromisoformat(r["created_at"]) <= now)
-    return (recent[-2] + timedelta(hours=1)).isoformat() if len(recent) >= 2 else None
-
-
 def signals(queue, paths, learning, checkpoint, rejections=None, author=""):
     rejections = rejections or {}
     now = datetime.fromisoformat(queue["observed_at"])

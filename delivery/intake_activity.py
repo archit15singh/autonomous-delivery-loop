@@ -40,6 +40,10 @@ def query(repos):
         fields.append(f'r{index}:repository(owner:{org},name:{name})' + """{
           nameWithOwner
           issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt url title state assignees(first:1){totalCount}}}
+          recent:issues(first:10,states:[OPEN],orderBy:{field:UPDATED_AT,direction:DESC}){
+            nodes{updatedAt url title state assignees(first:1){totalCount}
+                  closedByPullRequestsReferences(first:1){totalCount} labels(first:8){nodes{name}}}
+          }
           pullRequests(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt url}}
         }""")
     return "query {" + " ".join(fields) + "}"
@@ -57,6 +61,11 @@ def changes(repos, ledger, response):
         result[repo] = {kind: row for kind in ("issues", "pullRequests")
                         for row in source[kind]["nodes"]
                         if datetime.fromisoformat(row["updatedAt"]) >= since}
+        if "recent" in source:
+            recent = [row for row in source["recent"]["nodes"]
+                      if datetime.fromisoformat(row["updatedAt"]) >= since]
+            if recent:
+                result[repo]["recent"] = recent
     return result
 
 

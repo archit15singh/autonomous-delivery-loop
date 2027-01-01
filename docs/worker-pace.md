@@ -23,7 +23,10 @@ that pace.json advances. Do not launch a second reporter or lane.
 ## Prepare the next patch
 
 Run `python3 -B -m delivery.pace.flow next` for the shortlist and recent outputs.
-The lane screens up to three unhandled items together when idle after a fresh scan.
+An idle lane can fill its three ready slots with four fresh items per comparison.
+Intake checks the ten latest open issues per eligible repo for changes, skips
+assigned issues and linked closing PRs, and prioritizes invitations. Verify
+other linked work and any restrictions on who may contribute yourself.
 A matching evidence version reuses the prior screen in `pace/jobs`. A screen gives
 advice only. Verify live ownership, discussion, duplicates, contribution policy,
 checkout origin, disk, base and permission before implementation. Do not change

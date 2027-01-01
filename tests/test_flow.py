@@ -58,6 +58,31 @@ class FlowTests(unittest.TestCase):
         issue.update(state="CLOSED", assignees=dict(totalCount=0))
         self.assertFalse(rows())
 
+    def test_screen_multiple_changes_skip_linked_and_cache_by_issue(self):
+        issues = [dict(state="OPEN", title="regression", url=f"https://github.com/a/b/issues/{i}",
+                       assignees=dict(totalCount=0), closedByPullRequestsReferences=dict(totalCount=0))
+                  for i in range(12)]
+        issues[0]["closedByPullRequestsReferences"]["totalCount"] = 1
+        issues[1]["assignees"]["totalCount"] = 1
+        issues[-1]["labels"] = dict(nodes=[dict(name="help wanted")])
+        delta = dict(recent=issues)
+        rows = flow.shortlist(self.data, self.brief | dict(review=[]), {self.repo: delta})
+        self.assertEqual(rows[0]["item"], issues[-1]["url"])
+        self.assertEqual({r["item"] for r in rows}, {i["url"] for i in issues[2:]})
+        with patch.object(flow, "load", return_value=self.data), patch.object(flow, "build", return_value=self.brief):
+            def run():
+                return flow.screen(self.state, {"claimed_at": "claim"}, {self.repo: delta})
+            self.assertTrue(run())
+            jobs = list(self.jobs.glob("*.ready"))
+            self.assertEqual(len(jobs), 3)
+            for job in jobs:
+                job.rename(job.with_suffix(".done"))
+            delta["pullRequests"] = dict(url="unrelated")
+            self.assertIsNone(run())
+            issues[2]["title"] = "new evidence"
+            self.assertTrue(run())
+            self.assertEqual(len(list(self.jobs.glob("*.ready"))), 1)
+
     def test_pass_duration_from_intent_to_result(self):
         c = test_campaign.CampaignTests()
         c.setUp()

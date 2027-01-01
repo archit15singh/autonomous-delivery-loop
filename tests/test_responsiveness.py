@@ -23,13 +23,9 @@ class ResponseTests(TestCase):
         self.paths["errors"] = ["partial"]
         self.assertIsNone(result()["response_percent"])
 
-    def test_pacing_and_rejection(self):
-        from delivery.responsiveness import next_opening
+    def test_rejection(self):
         for row in self.rows:
             row.update(created_at="2026-12-30T11:30:00Z", state="CLOSED")
-        self.assertEqual(next_opening(self.queue), "2026-12-30T12:30:00+00:00")
-        self.queue["observed_at"] = "2026-12-30T12:30:00Z"
-        self.assertIsNone(next_opening(self.queue))
         url = self.rows[0]["url"]
         result = signals(self.queue, {}, {}, {}, {url: "Duplicate. Search linked issues first."})
         self.assertEqual(result["org/r"]["lessons"], ["Duplicate. Search linked issues first."])

@@ -77,8 +77,8 @@ A pause or lost claim ends your authority immediately.
    projects. Report progress from a fresh audit at handoff and cutoff.
    Check history.lessons and classify evidence-backed closures in rejections.
    Record test_evidence for reproduced issues. Before any new PR refresh
-   the observer and portfolio. Defer new submissions in cooldown projects
-   and until next_opening. Continue repairs, proof and discovery each day.
+   the observer and portfolio. Publish qualified work as soon as evidence
+   and project rules allow. Respect cooldowns. Continue repairs and discovery.
    Log the default choice, actual choice, reason and wake signal.
 3. **Verify.** Check fork push access, workflow permissions and the complete
    incoming diff before expensive builds. Recheck before publication.

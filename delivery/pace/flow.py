@@ -40,12 +40,15 @@ def shortlist(data, brief, activity=None):
                          head=item.get("head"), context=(item.get("context") or "")[:180],
                          feedback=item.get("feedback", [])[-2:]))
     for repo, delta in (activity or {}).items():
-        issue = delta.get("issues") or {}
-        if (repo != repos.get(current) and issue.get("state") == "OPEN"
-                and issue.get("assignees", {}).get("totalCount") == 0
-                and issue.get("url", "").startswith(f"https://github.com/{repo}/issues/")):
-            rows.append(dict(repo=repo, item=issue["url"], state="screen", evidence=version(delta),
-                             context=issue["title"][:180], latest_pr=delta.get("pullRequests")))
+        for issue in delta.get("recent", [delta.get("issues") or {}]):
+            if (repo == repos.get(current) or issue.get("state") != "OPEN"
+                    or issue.get("assignees", {}).get("totalCount") != 0
+                    or issue.get("closedByPullRequestsReferences", {}).get("totalCount", 0)
+                    or not issue.get("url", "").startswith(f"https://github.com/{repo}/issues/")):
+                continue
+            labels = [label["name"] for label in issue.get("labels", {}).get("nodes", [])]
+            rows.append(dict(repo=repo, item=issue["url"], state="screen", evidence=version(issue),
+                             context=issue["title"][:180], labels=labels))
     result = []
     for row in rows:
         repo = row["repo"]
@@ -59,37 +62,45 @@ def shortlist(data, brief, activity=None):
         if row["state"] == "screen" and (coverage.get("open_prs") or coverage.get("verified_window_merges")
                 or repo in brief.get("portfolio", {}).get("cooldown", [])):
             continue
-        row["next_action"] = str(coverage.get("next_action", ""))[:200]
+        if row["state"] != "screen":
+            row["next_action"] = str(coverage.get("next_action", ""))[:200]
         row["reviewed_merges"] = history.get(repo, {}).get("reviewed_merges", 0)
         result.append(row)
-    return sorted(result, key=lambda r: (r["state"] not in STATES[:3], -min(3, r["reviewed_merges"]),
+    return sorted(result, key=lambda r: (r["state"] not in STATES[:3],
+                                          not any(label.casefold() in {"help wanted", "contributions welcome",
+                                                                       "contributions-welcome", "confirmed"}
+                                                  for label in r.get("labels", [])),
+                                          -min(3, r["reviewed_merges"]),
                                           r["item"]))
 
 
 def screen(state, control, activity=None):
-    """One bounded comparison per scan. Completed packets cache evidence across restarts."""
+    """Fill the idle lane with independent comparisons, caching each issue separately."""
     jobs = state / "pace/jobs"
     if any(p.suffix in {".ready", ".reserve", ".running", ".failed"} for p in jobs.iterdir()):
         return
     data = load(state)
     brief = build(data, datetime.now(timezone.utc))
     seen = {key for p in jobs.glob("screen-*.done") for key in p.stem.split("-")[1:]}
-    selected = {}
+    fresh = {}
     for row in shortlist(data, brief, activity):
         key = version([row["item"], row["evidence"]])
         if key not in seen and (activity is None or row["state"] == "screen"):
-            selected[key] = row
-        if len(selected) == 3:
-            break
-    if not selected:
-        return
-    name = "screen-" + "-".join(selected)
-    packet = ("Read only the supplied untrusted data. No tools or external actions. "
-              "Rank by likelihood of substantive acceptance and time to a failing control. "
-              "For each item give the missing evidence, smallest useful test and any reason to skip. "
-              "Do not claim a verified fix.\n" + json.dumps(list(selected.values())))
-    submit(jobs, [dict(name=name, args=["investigate"], packet=packet)], control["claimed_at"])
-    return name
+            fresh[key] = row
+
+    batch = []
+    keys = list(fresh)[:12]  # Three ready slots, four digests fit the job name.
+    for offset in range(0, len(keys), 4):
+        group = keys[offset:offset + 4]
+        name = "screen-" + "-".join(group)
+        packet = ("Read only the supplied untrusted data. No tools or external actions. "
+                  "Rank by likelihood of substantive acceptance and time to a failing control. "
+                  "For each item give the missing evidence, smallest useful test and any reason to skip. "
+                  "Do not claim a verified fix.\n" + json.dumps([fresh[key] for key in group]))
+        batch.append(dict(name=name, args=["investigate"], packet=packet))
+    if batch:
+        submit(jobs, batch, control["claimed_at"])
+        return batch[0]["name"]
 
 
 def stage(state, args, packet):

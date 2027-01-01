@@ -23,6 +23,15 @@ class PortfolioTests(unittest.TestCase):
     def queues(self, *holds):
         return rank(self.focus, self.ledger, set(holds), self.config)
 
+    def test_no_global_hourly_wait(self):
+        from delivery.portfolio import intake
+        rows = [dict(repository=f"org/r{i}", url=f"https://github.com/org/r{i}/pull/1",
+                     state="OPEN", created_at="2026-12-30T11:30:00Z") for i in range(4)]
+        queue = dict(observed_at="2026-12-30T12:00:00Z", pull_requests=rows)
+        queues, due = intake(self.focus, self.ledger, set(), self.config, queue, {}, {}, {})
+        self.assertIsNone(due)
+        self.assertEqual(queues["autonomous"][0]["issue"], self.url)
+
     def test_estimated_effort_breaks_comparable_issue_ties(self):
         self.lead["estimated_minutes"] = 90
         quick = self.url[:-1] + "8"

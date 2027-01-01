@@ -65,8 +65,10 @@ never blocks repairs, changes project limits or removes a discovery target.
 
 With a verified claim and an intake intent, run
 `python3 -B -m delivery.intake_activity "$state" --queue` from the checkout.
-This queues one local comparison of fresh open unassigned issues if the lane is
-free. Without `--queue` it stays read-only. The GitHub query compares the most recently updated issue and PR with
+An idle lane compares changed reports from the ten most recently updated open
+issues per eligible repository. Check all queued outputs. Confirm invitations,
+ownership and existing work live before investing in a reproduction. A linked
+closing PR excludes a report from screening. Other links still need review. Without `--queue` it stays read-only. The GitHub query compares the most recently updated issue and PR with
 each discovery cursor. It never advances cursors. The model chooses work.
 
 - Check `activity` entries with issue changes first. Read all pages since

@@ -101,7 +101,7 @@ rows. Include a positive `estimated_minutes` for a qualified issue when evidence
 supports an estimate. After priority, test evidence, score and reviewed merge
 history tie, shorter estimates rank first. Unknown effort defaults to 60 minutes.
 Check newly changed issues first. Activity samples the newest issue and PR
-in batches of 20. Paginate both feeds since each cursor before advancing it.
+plus the ten most recently updated open issues per repo in batches of 20. Paginate both feeds since each cursor before advancing it.
 Keep incomplete cursors intact. Check represented targets separately for
 review or independent opportunities. Rotate older research into uncovered
 projects when higher ranked targets have no fresh leads.
@@ -231,9 +231,9 @@ one refresh. No background service is required.
   Two or more give preference. Preserve issue depth bands. Within each band
   prefer implementation and testing leads with a verified failing test
   or regression command in the issue's optional test_evidence field.
-- When next_opening is set, defer new submissions until that instant.
-  Refresh first. This spreads bursts after two openings in a rolling hour.
-  Continue research, reviews and testing. Stricter project limits still win.
+- There is no campaign-wide hourly submission quota. The legacy
+  `next_opening` field stays null. Check local limits and cooldowns for each
+  project before publishing independently verified work.
 - Inspect history.needs_review links before repeating a closed approach.
   Record the verified reason, evidence link and next action as a short
   string keyed by PR URL under rejections in intake-priorities.json.
