@@ -48,12 +48,24 @@ def run():
         sys.exit("Unexpected owner")
     with owner_guard(state):
         pass
+    from .flow import screen
+    scan = state / "queue-scan-health.json"
+    screened = None
     with lock(root / "lane.lock", idle=True):
         log("ADL   /   Sol Medium worker   /   independent patches and investigations")
         while True:
             try:
                 with owner_guard(state) as current:
                     q = take(root / "jobs", current["claimed_at"])
+                    if q is None and scan.is_file() and (state / "intake-priorities.json").is_file():
+                        stamp = scan.stat().st_mtime_ns
+                        if stamp != screened:
+                            screened = stamp
+                            try:
+                                if screen(state, current):
+                                    q = take(root / "jobs", current["claimed_at"])
+                            except (ValueError, KeyError, OSError, TypeError) as exc:
+                                log("Screening unavailable", type(exc).__name__)
             except ValueError as exc:
                 sys.exit(str(exc))
             if q is None:

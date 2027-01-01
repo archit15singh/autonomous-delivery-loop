@@ -13,7 +13,10 @@ Keep one publishing owner and one serial worker. No parallel supervisor chat.
    built-in reporting. Verify the lane, reporter and claim before relying on
    them. Reconcile old receipts and resume the pending choice. Refresh stale
    evidence before public actions. Keep one queue observer.
-3. Start the first useful job as soon as its evidence is ready. Prepare other
+3. Read `python3 -B -m delivery.pace.flow next` and [stage the first eligible
+   independent patch](../docs/worker-pace.md#prepare-the-next-patch) immediately.
+   During intake, use `delivery.intake_activity "$state" --queue` with Python's
+   module runner. Read only changed rows and the worker's bounded findings. Prepare other
    jobs while it runs. Prioritize independent eligible patches with failing
    cases and controls. Group related fresh investigations. Skip leads already
    covered by another PR unless there is a concrete unresolved question.

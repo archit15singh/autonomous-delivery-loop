@@ -27,6 +27,7 @@ def commands(command):
     note.add_argument("--snapshot", type=Path, required=True, metavar="FILE",
                       help="Path to a saved brief JSON file. Refresh after recording intent.")
     note.add_argument("--dry-run", action="store_true", help="Compare choices without a checkpoint write")
+    note.add_argument("--stage", choices=("discovery", "implementation", "verification", "publication", "follow-up", "wait"))
     note.add_argument("--reason", required=True)
     note.add_argument("--wake", required=True)
     note.add_argument("--review-file", type=Path, help="JSON array of findings for this PR result")
@@ -313,6 +314,11 @@ def run(args):
             if args.result:
                 last = checkpoint["last"]
                 receipt = dict(at=last["at"], choice=last["choice"], **last["cleanup"])
+                intent = last.get("intent")
+                if intent:
+                    elapsed = datetime.fromisoformat(last["at"]) - datetime.fromisoformat(intent["at"])
+                    receipt.update(stage=last.get("stage", intent.get("stage", "unclassified")),
+                                   elapsed_s=elapsed.total_seconds())
                 with (args.state / "cleanup-receipts.log").open("a") as log:
                     log.write(json.dumps(receipt) + "\n")
             write(args.state / PASS, checkpoint)
@@ -352,6 +358,8 @@ def prepare_note(args, snapshot):
     record = {"choice": args.choice, "at": now.isoformat(), "reason": args.reason, "wake": args.wake,
               "result": args.result, "legacy_choice": snapshot["legacy_choice"],
               "observed_at": snapshot["observed_at"], "version": snapshot["versions"].get(args.choice)}
+    if getattr(args, "stage", None):
+        record["stage"] = args.stage
     if not args.result and (head := current["items"].get(args.choice, {}).get("head")):
         record["head"] = head
     if last and not last.get("result"):

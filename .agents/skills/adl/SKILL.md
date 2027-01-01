@@ -12,6 +12,14 @@ Maximize meaningful contributions accepted upstream. Preserve trust with maintai
 - On explicit start or resume, read and follow the [default pace procedure](../../../prompts/pace.md) before claiming. Use the [operator guide](../../../docs/autonomous-campaign.md#start-or-resume) to verify authority and ownership. After claiming, verify one visible queued worker and its built-in reporter before dispatch. Keep the owner working independently.
 - On recovery, recheck ownership first. Reconcile the existing worker, queue and receipts using the same pace procedure. Continue the [pass protocol](../../../prompts/loop.md) only under a valid claim.
 
+## Keep independent work moving
+
+On every claimed pass, run `python3 -B -m delivery.pace.flow next` alongside the saved brief.
+Check cached screens and pending patches first. As soon as an independent fix is qualified,
+[stage the patch](../../../docs/worker-pace.md#prepare-the-next-patch) before longer owner work.
+Reserve the helper for implementation when possible. Compare verified upstream outcomes and
+time to first publication. Avoid filling the queue with repeated research.
+
 ## Apply standing approval
 
 Read the operator grant in the bound campaign's authorization.md. When it covers a pending or new action, clear only the corresponding approval deferral after live checks and execute in the same pass. Do not ask again. Prioritize verified updates to existing PRs, then publish qualified work and complete useful issue and reviewer handoffs. Recheck the actual thread first to avoid duplicates.

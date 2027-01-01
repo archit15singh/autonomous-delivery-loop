@@ -32,6 +32,7 @@ def main():
     worker.add_argument("--item", required=True, help="Eligible PR URL or proposal ID")
     worker.add_argument("--repo", type=Path, required=True)
     worker.add_argument("--base", required=True)
+    worker.add_argument("--version", help="Expected brief evidence version")
     worker.add_argument("--allow", action="append", required=True)
     worker.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()

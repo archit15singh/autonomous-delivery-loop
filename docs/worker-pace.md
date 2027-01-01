@@ -20,6 +20,32 @@ It cannot claim or resume a campaign. Use `--register-only` for setup alone.
 Never pass the run ID on a command line. Confirm both processes and check
 that pace.json advances. Do not launch a second reporter or lane.
 
+## Prepare the next patch
+
+Run `python3 -B -m delivery.pace.flow next` for the shortlist and recent outputs.
+The lane screens up to three unhandled items together when idle after a fresh scan.
+A matching evidence version reuses the prior screen in `pace/jobs`. A screen gives
+advice only. Verify live ownership, discussion, duplicates, contribution policy,
+checkout origin, disk, base and permission before implementation. Do not change
+an item's gates to make it eligible.
+
+Once you have an independent qualified proposal, implementation item or eligible
+repair in another repo, dispatch immediately from the claimed owner shell.
+
+```sh
+python3 -B -m delivery.pace.flow patch --primary "$owner_repo" --item "$item" \
+  --repo "$checkout" --base "$sha" --allow "$source" --allow "$test" < "$brief_file"
+```
+
+Supply the exact failing behavior, controls and offline test command in the brief.
+The existing queue retains the job while busy, gives ready patches priority and
+checks the evidence version before and after isolated work. Keep the source
+checkout until completion. Inspect and verify the returned patch before use.
+No worker can publish. If blocked, record the specific missing check and move on.
+Use the existing Astra design or review route only for a concrete unresolved
+design decision or high-impact correctness risk after focused Sol verification.
+Use the shared slot when free and include the evidence in the question.
+
 Submit fresh independent work from the owner with
 `python3 -B -m delivery.pace.batch submit < private-batch.json`.
 The input is an array of one to three objects. Each has a unique lower-case

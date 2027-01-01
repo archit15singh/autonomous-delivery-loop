@@ -93,6 +93,7 @@ def rank(focus, ledger, holds, portfolio, evidence=None):
             queues["autonomous"].append(dict(
                 repository=repo, issue=url, score=points, ratings=ratings, evidence=lead["evidence"],
                 history=facts, test_evidence=lead.get("test_evidence", "").strip(),
+                estimated_minutes=lead.get("estimated_minutes"),
                 work_type=kind, priority=priority(kind, ratings["depth"])))
     for rows in queues.values():
         rows.sort(key=lambda r: (-r["score"], cursor(ledger[r["repository"]]),
@@ -103,9 +104,13 @@ def rank(focus, ledger, holds, portfolio, evidence=None):
     def preference(row):
         facts = row.get("history", {})
         response = facts.get("response_percent")
+        minutes = row.get("estimated_minutes")
+        if minutes is not None and (type(minutes) is not int or minutes <= 0):
+            raise ValueError("Expected positive estimated_minutes")
         return (bands.index(row.get("priority", "standard")),
                 not (row.get("work_type") in ("implementation", "testing") and bool(row.get("test_evidence"))),
                 -row["score"], facts.get("reviewed_merges", 0) < 2,
+                minutes or 60,
                 -(response if response is not None and facts.get("sampled", 0) >= 2 else 50))
 
     for lane in ("discovery", "autonomous"):

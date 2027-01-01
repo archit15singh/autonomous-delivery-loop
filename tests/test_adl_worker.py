@@ -65,6 +65,24 @@ pathlib.Path('calc.py').write_text('def add(a, b): return a + b\\n')
         self.assertEqual(r.returncode, 2 if fail else 0, r.stderr)
         return r.stderr
 
+    def test_stage_and_run_revision_bound_patch(self):
+        from delivery.pace.lane import take
+
+        jobs = self.root / "pace/jobs"
+        jobs.mkdir(parents=True)
+        command = [*self.cmd[:3], "delivery.pace.flow", "patch", *self.cmd[5:-2]]
+        result = subprocess.run(command, input="Fix add", cwd=self.root, env=self.env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        control = json.loads((self.root / "campaign.json").read_text())
+        task = json.loads(take(jobs, control["claimed_at"]).read_text())
+        self.assertIn("--version", task["args"])
+        self.assertIn("evidence changed", self.invoke("--version", "stale", fail=True))
+        self.cmd = self.cmd[:4] + task["args"]
+        self.invoke()
+        self.assertIn("a + b", Path(json.loads(result.stdout)["output"]).read_text())
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
     def test_patch_isolated_and_counted(self):
         self.env["ADL_PACE_JOB"] = "fixture-patch"
         self.invoke()

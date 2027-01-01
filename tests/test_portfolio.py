@@ -23,6 +23,15 @@ class PortfolioTests(unittest.TestCase):
     def queues(self, *holds):
         return rank(self.focus, self.ledger, set(holds), self.config)
 
+    def test_estimated_effort_breaks_comparable_issue_ties(self):
+        self.lead["estimated_minutes"] = 90
+        quick = self.url[:-1] + "8"
+        self.config["issues"][quick] = dict(self.lead, estimated_minutes=20)
+        self.assertEqual(self.queues()["autonomous"][0]["issue"], quick)
+        self.lead["estimated_minutes"] = -1
+        with self.assertRaises(ValueError):
+            self.queues()
+
     def test_weighted_issue_priority_and_rotation(self):
         self.ledger["org/r5"]["cursor"] = "2026-12-18T00:00:00Z"
         self.profiles["org/r6"]["ratings"]["ai_infrastructure"] = 5

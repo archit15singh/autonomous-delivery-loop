@@ -92,6 +92,7 @@ def run():
                             "usage_gaps",
                             "pr_metrics",
                             "verified_repairs",
+                            "pass_seconds",
                             "estimated_credits_per_verified_repair",
                             "estimated_credits_per_accepted_new_pr",
                         )

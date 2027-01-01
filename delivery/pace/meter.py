@@ -16,6 +16,23 @@ from delivery.campaign import active
 from . import pace
 
 
+def stage_times(state, start):
+    totals = collections.Counter()
+    path = state / "cleanup-receipts.log"
+    if path.exists():
+        with path.open() as lines:
+            for line in lines:
+                try:
+                    row = json.loads(line)
+                    end = dt.datetime.fromisoformat(row["at"])
+                    seconds = float(row["elapsed_s"])
+                    if 0 <= seconds <= (end - start).total_seconds():
+                        totals[row["stage"]] += seconds
+                except (ValueError, KeyError, TypeError):
+                    continue
+    return {k: round(v, 1) for k, v in totals.items()}
+
+
 def measure(state, index):
     here = state / "pace"
     config = json.loads((here / "run.json").read_text())
@@ -162,6 +179,7 @@ def measure(state, index):
         "observed": t.isoformat(),
         "start": start.isoformat(),
         "owner": config["owner"],
+        "pass_seconds": stage_times(state, start),
         "sessions": len(threads),
         "tokens_input_cached_output": usage,
         "usage_gaps": sorted(set(missing)),

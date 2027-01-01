@@ -92,9 +92,14 @@ After recording intake intent, run both commands from the checkout.
 
 ```sh
 python3 -B -m delivery.portfolio "$state"
-python3 -B -m delivery.intake_activity "$state"
+python3 -B -m delivery.intake_activity "$state" --queue
 ```
 
+During a claimed run, `--queue` requests local screening on the existing lane.
+Omit it for read-only analysis. Save large outputs locally and inspect changed
+rows. Include a positive `estimated_minutes` for a qualified issue when evidence
+supports an estimate. After priority, test evidence, score and reviewed merge
+history tie, shorter estimates rank first. Unknown effort defaults to 60 minutes.
 Check newly changed issues first. Activity samples the newest issue and PR
 in batches of 20. Paginate both feeds since each cursor before advancing it.
 Keep incomplete cursors intact. Check represented targets separately for

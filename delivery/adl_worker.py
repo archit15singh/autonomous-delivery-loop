@@ -58,6 +58,15 @@ def target(state, args):
     if not item or not item["runnable"] or item["state"] not in {
             "implementation", "qualified", "ci_failed", "changes_requested", "refresh"}:
         raise ValueError("Need an eligible independent implementation or repair")
+    expected = getattr(args, "version", None)
+    if expected and brief["versions"][args.item] != expected:
+        raise ValueError("Staged worker evidence changed")
+    if args.item in brief["decisions"] or brief["items"][args.item].get("held"):
+        raise ValueError("Personal decision or hold blocks this item")
+    coverage = data.get("coverage", {}).get(item["repository"], {})
+    if (coverage.get("publication_gate") or "workflow_approval" in brief["items"][args.item].get("gates", [])
+            or coverage.get("next_owner", "ADL") != "ADL"):
+        raise ValueError("Resolve the publication gate before patching")
     primary = args.primary.casefold()
     if primary not in {repo.casefold() for repo in brief["scope"]} or primary == item["repository"].casefold():
         raise ValueError("Worker and owner need different in-scope repositories")

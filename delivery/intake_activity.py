@@ -1,4 +1,4 @@
-"""Read-only activity hints for repeat intake. Never update cursors or authorize work."""
+"""Activity hints for repeat intake with optional claim-bound local screening."""
 import argparse
 from datetime import datetime
 import json
@@ -39,7 +39,7 @@ def query(repos):
         org, name = map(json.dumps, repo.split("/"))
         fields.append(f'r{index}:repository(owner:{org},name:{name})' + """{
           nameWithOwner
-          issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt url}}
+          issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt url title state assignees(first:1){totalCount}}}
           pullRequests(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt url}}
         }""")
     return "query {" + " ".join(fields) + "}"
@@ -72,6 +72,7 @@ def fetch(repos, ledger):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("state", type=Path)
+    parser.add_argument("--queue", action="store_true", help="Queue fresh read-only issue screening under the active claim")
     args = parser.parse_args()
     ledger = json.loads((args.state / "coverage.json").read_text())
     focus = json.loads((args.state / "focus.json").read_text())
@@ -90,7 +91,13 @@ def main():
         if "tier_sizes" in portfolio:
             monitored = {r["repository"] for r in queues["discovery"] if r["tier"] == 3}
             groups["monitor"] = [r for r in repos if r in monitored]
-    print(json.dumps(dict(**groups, activity=fetch(repos, ledger)), indent=2))
+    activity = fetch(repos, ledger)
+    if args.queue:
+        from .campaign import owner_guard
+        from .pace.flow import screen
+        with owner_guard(args.state) as control:
+            groups["screen"] = screen(args.state, control, activity)
+    print(json.dumps(dict(**groups, activity=activity), indent=2))
 
 
 if __name__ == "__main__":
