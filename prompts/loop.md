@@ -49,7 +49,8 @@ A pause or lost claim ends your authority immediately.
    task before continuing the primary task. Prioritize an eligible patch in another
    repository, then investigate fresh feedback, CI evidence or intake in parallel.
    When using the [local worker queue](../docs/worker-pace.md), stage up to
-   three independent jobs before long builds. Prefer a focused patch with
+   three ready jobs and three reserve investigations before builds or context
+   compaction. Refill at one waiting job. Prefer a focused patch with
    regression controls, then group related fresh evidence for comparison.
    Never repeat unchanged analysis or wait for a helper while other work is ready. Keep one owner for all campaign and public writes.
    Use the [ADL skill](../.agents/skills/adl/SKILL.md)

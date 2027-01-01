@@ -1,0 +1,37 @@
+# High-throughput ADL run
+
+Use this procedure only for an explicitly authorized run. Follow the [campaign
+goal](goal.md), [pass loop](loop.md) and [operator guide](../docs/autonomous-campaign.md).
+Keep one publishing owner and one serial worker. No parallel supervisor chat.
+
+1. Check the canonical checkout against fetched origin/main. Preserve local
+   edits. Read the binding, status, authorization, holds, pending work and
+   cutoff. Verify previous processes stopped. Never compete with a live owner.
+   On an authorized resume use the current owner thread UUID, privately export
+   the new ADL_RUN_ID and verify the claim. A pause or lost claim stops work.
+2. Follow [worker setup](../docs/worker-pace.md) for one visible worker with
+   built-in reporting. Verify the lane, reporter and claim before relying on
+   them. Reconcile old receipts and resume the pending choice. Refresh stale
+   evidence before public actions. Keep one queue observer.
+3. Start the first useful job as soon as its evidence is ready. Prepare other
+   jobs while it runs. Prioritize independent eligible patches with failing
+   cases and controls. Group related fresh investigations. Skip leads already
+   covered by another PR unless there is a concrete unresolved question.
+4. Before a build, scan or context compaction, stage up to three ready jobs
+   and up to three additional independent read-only investigations in reserve.
+   Refill at one remaining. Never queue dependent work, repeat unchanged
+   analysis or invent jobs to raise utilization. With no useful candidate,
+   record why and the event that could change that decision.
+5. On recovery check the claim, last choice, worker status, queue, completed
+   outputs and pending receipts before dispatch. Verify each result. Check
+   publication permissions before expensive builds and again before pushing.
+   Record exact verified repairs. Preserve contributor, disk and cleanup gates.
+6. Save the meter after each pass and at cutoff. Report startup delay, rolling
+   utilization, idle gaps, patch attempts, published repairs, opened PRs,
+   24-hour merges, inherited merges, estimated credits and missing evidence.
+   Aim for 70–85% useful worker occupancy when independent work exists.
+   Track accepted work separately. Use local change events and periodic
+   summaries. Avoid repeated terminal reads or unchanging status turns.
+
+Continue eligible work through the authorized cutoff, then reconcile and
+report without extending the window. On pause verify shutdown separately.

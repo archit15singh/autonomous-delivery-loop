@@ -66,11 +66,13 @@ pathlib.Path('calc.py').write_text('def add(a, b): return a + b\\n')
         return r.stderr
 
     def test_patch_isolated_and_counted(self):
+        self.env["ADL_PACE_JOB"] = "fixture-patch"
         self.invoke()
         self.assertIn("a + b", self.out.read_text())
         self.assertEqual(self.git("status", "--porcelain"), "")
         usage = json.loads(next((self.root / "codex-usage").glob("*.json")).read_text())
         self.assertTrue(usage["complete"])
+        self.assertEqual(usage["pace_job"], "fixture-patch")
         self.assertEqual(usage["observed"]["input_tokens"], 100)
 
     def test_owner_scope_head_and_exclusion(self):

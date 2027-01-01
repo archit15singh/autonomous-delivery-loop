@@ -97,7 +97,11 @@ def measure(state, index):
         if not start <= dt.datetime.fromisoformat(d["started"]) < end:
             continue
         launches.append(
-            (dt.datetime.fromisoformat(d["started"]).timestamp(), d["task"])
+            (
+                dt.datetime.fromisoformat(d["started"]).timestamp(),
+                d["task"],
+                d.get("pace_job"),
+            )
         )
         helpers[d["task"]] += 1
         if not d["complete"]:
@@ -209,7 +213,7 @@ def measure(state, index):
     result["accounting_version"] = 2
     result["worker_15m"] = pace.utilization(
         here / "jobs",
-        max(start.timestamp(), t.timestamp() - 900),
+        pace.window_start(state, max(start.timestamp(), t.timestamp() - 900)),
         t.timestamp(),
         launches,
     )

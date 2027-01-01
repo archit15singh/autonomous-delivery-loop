@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 import time
+from bisect import bisect_left
 
 from delivery.campaign import active
 
@@ -11,7 +12,28 @@ def read(path):
     return json.loads(path.read_text())
 
 
+def window_start(state, start):
+    """Keep the cost cohort intact while measuring the current claim."""
+    control = state / "campaign.json"
+    if control.exists():
+        claimed = read(control).get("claimed_at")
+        if claimed:
+            return max(start, dt.datetime.fromisoformat(claimed).timestamp())
+    return start
+
+
 def utilization(jobs, start, end, launches):
+    # Legacy packets may all have the same enqueue time. On one serial lane
+    # each launch must follow the preceding output, even outside this window.
+    finishes = sorted(p.stat().st_mtime for p in jobs.glob("*.out") if p.exists())
+    reserve = len(list(jobs.glob("*.reserve")))
+    by_job = {}
+    legacy = []
+    for at, kind, *label in launches:
+        if label and label[0]:
+            by_job.setdefault((label[0], kind), []).append(at)
+        else:
+            legacy.append((at, kind))
     # Packet mtime is enqueue time. Only actual launcher starts count as busy.
     spans, waiting, unmatched = [], [], 0
     for f in list(jobs.iterdir()):
@@ -40,7 +62,13 @@ def utilization(jobs, start, end, launches):
             if finish <= start or queued >= end:
                 continue
             task = read(f)["args"][0]
-            hits = [s for s, k in launches if k == task and queued <= s <= finish]
+            index = bisect_left(finishes, finish)
+            lower = max(queued, finishes[index - 1] if index else queued)
+            hits = [
+                at for at in by_job.get((f.stem, task), []) if lower <= at <= finish
+            ]
+            if not hits:
+                hits = [s for s, k in legacy if k == task and lower <= s <= finish]
             if len(hits) != 1:
                 unmatched += 1
                 continue
@@ -59,7 +87,10 @@ def utilization(jobs, start, end, launches):
         "busy_pct": round(100 * busy / (end - start), 1) if end > start else None,
         "longest_idle_s": round(max(gaps), 1),
         "idle_s": round(end - cursor, 1),
+        "reserve": reserve,
+        "refill_due": len(waiting) + reserve <= 1,
         "empty_over_60s": not waiting
+        and not reserve
         and end - cursor >= 60
         and not any(jobs.glob("*.running")),
         "ready": len(waiting),
@@ -85,6 +116,11 @@ def watch(root, state, seconds=900):
         }
 
     before = events()
+    supplied = (
+        any(jobs.glob("*.running"))
+        or any(jobs.glob("*.ready"))
+        or any(jobs.glob("*.reserve"))
+    )
     while True:
         if (
             read(state / "campaign.json") != initial
@@ -94,6 +130,12 @@ def watch(root, state, seconds=900):
             return "control or cutoff"
         if any(jobs.glob("*.failed")):
             return "worker failure"
+        if (
+            supplied
+            and sum(1 for f in jobs.iterdir() if f.suffix in {".ready", ".reserve"})
+            <= 1
+        ):
+            return "refill worker queue"
         if events() != before:
             return "pass or scan changed"
         if time.monotonic() >= until:

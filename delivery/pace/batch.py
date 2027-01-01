@@ -41,20 +41,29 @@ def preflight(repo, published, candidate):
     return "No workflow change. Independently confirm fork access, policies and current head."
 
 
-def prepare(jobs, batch):
+def prepare(jobs, batch, reserve=False):
+    suffix = ".reserve" if reserve else ".ready"
     if not 1 <= len(batch) <= 3:
         raise ValueError("Use one to three approved packets")
     existing = list(jobs.iterdir())
     if any(p.suffix == ".failed" for p in existing):
         raise ValueError("Reconcile failed jobs first")
-    if sum(p.suffix == ".ready" for p in existing) + len(batch) > 3:
+    if sum(p.suffix == suffix for p in existing) + len(batch) > 3:
         raise ValueError("Queue full")
     names = {p.stem for p in existing}
     packets = {
         read(p)["packet"]
         for p in existing
         if p.suffix
-        in {".done", ".running", ".ready", ".held", ".no-change", ".fetch-error"}
+        in {
+            ".reserve",
+            ".done",
+            ".running",
+            ".ready",
+            ".held",
+            ".no-change",
+            ".fetch-error",
+        }
     }
     output = []
     for row in batch:
@@ -72,6 +81,8 @@ def prepare(jobs, batch):
             or not args
         ):
             raise ValueError("Invalid packet")
+        if reserve and args != ["investigate"]:
+            raise ValueError("Reserve only independent read-only investigations")
         if args != ["investigate"]:
             if args[0] != "worker" or not all(
                 k in args
@@ -92,12 +103,12 @@ def prepare(jobs, batch):
                 raise ValueError("Absolute checkout and output required")
         names.add(name)
         packets.add(packet)
-        output.append((jobs / (name + ".ready"), {"args": args, "packet": packet}))
+        output.append((jobs / (name + suffix), {"args": args, "packet": packet}))
     return output
 
 
-def submit(jobs, batch, claim=None):
-    for dest, data in prepare(jobs, batch):
+def submit(jobs, batch, claim=None, *, reserve=False):
+    for dest, data in prepare(jobs, batch, reserve):
         data["claim"] = claim
         with tempfile.NamedTemporaryFile(dir=jobs, delete=False) as f:
             f.write(json.dumps(data).encode())
@@ -110,7 +121,7 @@ def submit(jobs, batch, claim=None):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["check"]:
         print(preflight(*sys.argv[2:]))
-    elif sys.argv[1:] == ["submit"]:
+    elif sys.argv[1:] in (["submit"], ["reserve"]):
         from delivery.campaign import active, owner_guard
 
         STATE = active()
@@ -119,6 +130,13 @@ if __name__ == "__main__":
         with owner_guard(STATE) as control:
             if control["owner"] != read(ROOT / "run.json")["owner"]:
                 raise ValueError("Owner changed")
-            submit(ROOT / "jobs", batch, control["claimed_at"])
+            submit(
+                ROOT / "jobs",
+                batch,
+                control["claimed_at"],
+                reserve=sys.argv[1] == "reserve",
+            )
     else:
-        sys.exit("check CHECKOUT PUBLISHED_SHA CANDIDATE_SHA | submit < batch.json")
+        sys.exit(
+            "check CHECKOUT PUBLISHED_SHA CANDIDATE_SHA | submit|reserve < batch.json"
+        )

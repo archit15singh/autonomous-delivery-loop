@@ -11,6 +11,31 @@ def log(*s):
     print(time.strftime("%H:%M:%S"), *s, flush=True)
 
 
+def take(jobs, claim):
+    """While holding owner_guard, refill from approved packets and take one."""
+    if any(jobs.glob("*.running")) or any(jobs.glob("*.failed")):
+        raise ValueError("Reconcile unfinished or failed work before dispatch")
+    ready = sorted(jobs.glob("*.ready"))
+    reserve = sorted(jobs.glob("*.reserve"))
+    patches = []
+    for packet in ready + reserve:
+        data = json.loads(packet.read_text())
+        if data.get("claim") != claim:
+            raise ValueError("Reconcile stale packets before dispatch")
+        if data["args"][0] == "worker":
+            if packet.suffix == ".reserve":
+                raise ValueError("Reserve must be read-only")
+            patches.append(packet)
+    if not ready and not reserve:
+        return None
+    # Give explicitly staged jobs precedence over reserve work.
+    selected = (ready or reserve).pop(ready.index(patches[0]) if patches else 0)
+    running = selected.rename(selected.with_suffix(".running"))
+    for packet in reserve[: max(0, 3 - len(ready))]:
+        packet.rename(packet.with_suffix(".ready"))
+    return running
+
+
 def run():
     state = active()
     root = state / "pace"
@@ -27,21 +52,13 @@ def run():
         log("ADL   /   Sol Medium worker   /   independent patches and investigations")
         while True:
             try:
-                with owner_guard(state):
-                    pass
-            except ValueError:
-                sys.exit("ADL stopped or authorization changed")
-            if any((root / "jobs").glob("*.running")) or any(
-                (root / "jobs").glob("*.failed")
-            ):
-                sys.exit("Reconcile unfinished or failed work before dispatch")
-            jobs = sorted((root / "jobs").glob("*.ready"))
-            if not jobs:
-                time.sleep(2)
+                with owner_guard(state) as current:
+                    q = take(root / "jobs", current["claimed_at"])
+            except ValueError as exc:
+                sys.exit(str(exc))
+            if q is None:
+                time.sleep(1)
                 continue
-            p = jobs[0]
-            q = p.with_suffix(".running")
-            p.rename(q)
             try:
                 d = json.loads(q.read_text())
                 if d.get("claim") != control["claimed_at"]:
@@ -55,6 +72,7 @@ def run():
                 log("Running", args[0], ascii(q.stem))
                 proc = subprocess.Popen(
                     [sys.executable, "-B", "-m", "delivery.adl_codex", *args],
+                    env={**os.environ, "ADL_PACE_JOB": q.stem},
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,

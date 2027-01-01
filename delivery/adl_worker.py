@@ -24,6 +24,8 @@ def measured_call(state, task, **kwargs):
     receipt = folder / f"{uuid4().hex}.json"
     entry = dict(task=task, model=kwargs["model"], started=datetime.now(timezone.utc).isoformat(),
                  complete=False, observed=None)
+    if os.environ.get("ADL_PACE_JOB"):
+        entry["pace_job"] = os.environ["ADL_PACE_JOB"]
     record(receipt, entry)
 
     def check_active():

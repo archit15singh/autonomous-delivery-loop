@@ -6,25 +6,36 @@ Use one lane total. Reconcile prior work and stop an older consumer before switc
 
 ## Local setup
 
-With the current owner's ADL_RUN_ID already exported, create a private
-`pace/jobs` directory under the bound state and an empty
-`pace/verified-repairs.jsonl` if absent. Set the directory mode to 0700.
-Create `pace/run.json` locally with the following fields.
+After claiming, use the owner thread UUID as `$owner`. With ADL_RUN_ID
+privately exported in the authorized worker environment, run this once in
+a visible terminal from the same checkout.
 
-- `owner` is the current owner thread ID.
-- `start` is the ISO timestamp with offset for the measurement window.
-- `owners` and `supervisors` are optional arrays of additional owner and
-  monitoring thread IDs. Include only sessions dedicated to this campaign.
+```sh
+python3 -B -u -m delivery.pace.session --owner "$owner"
+```
 
-Run `python3 -B -m delivery.pace.lane` in the worker terminal with the
-same owner environment. No job may contain credentials or the run ID.
+The command checks existing ownership, preserves prior owners, supervisor
+IDs, credit start and repair receipts, and starts the lane and local reporter.
+It cannot claim or resume a campaign. Use `--register-only` for setup alone.
+Never pass the run ID on a command line. Confirm both processes and check
+that pace.json advances. Do not launch a second reporter or lane.
+
 Submit fresh independent work from the owner with
 `python3 -B -m delivery.pace.batch submit < private-batch.json`.
 The input is an array of one to three objects. Each has a unique lower-case
 `name` using letters, digits, underscores or hyphens, a text `packet`, and
 `args` containing either `["investigate"]` or the argument list starting with
 `worker` from the operator guide. Use absolute checkout and output paths.
-Prefix names with 00-, 10- and 20- for lexical priority.
+Ready patches take priority over investigations. Use lexical priority within
+each class. Launch the first useful packet without waiting for a full batch.
+
+Use `python3 -B -m delivery.pace.batch reserve < private-reserve.json` to
+preapprove up to three more independent read-only investigations. The lane
+promotes reserve jobs into free ready slots when it takes a job. Both queues
+are limited to three each. Reserve never accepts patch commands. A failure or
+stale claim stops dispatch. Check `refill_due`, `ready` and `reserve` before
+a long operation and after context recovery. The local wait command also
+wakes as a supplied queue drains to one waiting job.
 
 Queue only independent jobs with current evidence. Refill before long builds
 when useful work exists. Review each .out against fresh evidence. Reconcile
@@ -55,6 +66,8 @@ Run `python3 -B -m delivery.pace.local_report` for rolling 5, 15 and 30 minute
 windows in pace.json, with change records and 15-minute summaries in
 pace-history.jsonl. Use `python3 -B -m delivery.pace.pace 900` to wait for
 pass, scan, failure or control changes between summaries. Both use local
-files only. Match launches to output times, excluding ambiguous matches.
+files only. New receipts use job names. Older receipts are paired with serial output
+boundaries, excluding ambiguous matches. Utilization starts at the current
+claim while credit accounting retains the configured measurement window.
 When the queue stays empty over a minute, check for eligible work and record
 any real blocker. Avoid filling the slot with repeated analysis.
