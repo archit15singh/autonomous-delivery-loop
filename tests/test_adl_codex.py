@@ -50,7 +50,8 @@ else:
             self.assertEqual(result.stdout, "")
 
     def test_specialists(self):
-        for task, model, effort in (("triage", "gpt-6.2-sol", "low"),
+        for task, model, effort in (("investigate", "gpt-6.2-sol", "medium"),
+                                    ("triage", "gpt-6.2-sol", "low"),
                                     ("monitor", "gpt-6-luna", "medium"),
                                     ("design", "gpt-6.3-astra", "medium"),
                                     ("review", "gpt-6.3-astra", "medium")):

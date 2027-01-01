@@ -30,6 +30,7 @@ Choose the task by the work required.
 
 | Task | Model | Use |
 | --- | --- | --- |
+| investigate | GPT-6.2 Sol Medium | Diagnose fresh review or test evidence while the owner works |
 | triage | GPT-6.2 Sol Low | Compare new issue candidates and duplicates |
 | monitor | GPT-6 Luna Medium | Interpret changed CI or review output |
 | design | GPT-6.3 Astra Medium | Resolve a difficult design or persistent failure |
@@ -52,10 +53,15 @@ records. At a planned session change, follow the handoff procedure first.
 
 ## On-demand worker
 
-Use a second Sol Medium only while the owner has independent substantial
-work in another repository. Keep quick tasks, polling and tightly coupled
-fixes on the owner. Use the worker command instead of a second goal or a
-native child. It accepts a qualified or implementation proposal, a failing
+Fill the second Sol Medium slot whenever independent work is ready.
+Dispatch before long tests or scans and refill on completion. Prefer an
+eligible patch in a different repository. Otherwise send a fresh, scoped
+question and evidence to the read-only worker in the background:
+`python3 -B -m delivery.adl_codex investigate < "$pass_dir/question.txt" > "$pass_dir/findings.txt"`.
+Track the handle and revision. Verify findings before use. Skip unchanged
+inputs, held items and polling. Leave the slot idle when nothing qualifies.
+
+For patches use the worker command instead of a second goal or native child. It accepts a qualified or implementation proposal, a failing
 PR, requested changes or a branch refresh. Apply the usual approval, hold,
 project, disk and issue coverage checks first. Check the local repository
 identity and exact upstream revision, including the live PR head for repairs.

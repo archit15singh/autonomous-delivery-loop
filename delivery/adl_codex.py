@@ -14,6 +14,7 @@ from .local_codex import check_local_runner, run_codex
 
 OWNER = SOL
 SPECIALISTS = {
+    "investigate": (OWNER, "medium"),
     "triage": (OWNER, "low"),
     "monitor": ("gpt-6-luna", "medium"),
     "design": ("gpt-6.3-astra", "medium"),
