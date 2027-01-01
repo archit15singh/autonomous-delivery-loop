@@ -48,6 +48,9 @@ A pause or lost claim ends your authority immediately.
    dispatch the next independent [Sol worker](../docs/autonomous-campaign.md#on-demand-worker)
    task before continuing the primary task. Prioritize an eligible patch in another
    repository, then investigate fresh feedback, CI evidence or intake in parallel.
+   When using the [local worker queue](../docs/worker-pace.md), stage up to
+   three independent jobs before long builds. Prefer a focused patch with
+   regression controls, then group related fresh evidence for comparison.
    Never repeat unchanged analysis or wait for a helper while other work is ready. Keep one owner for all campaign and public writes.
    Use the [ADL skill](../.agents/skills/adl/SKILL.md)
    to choose from current evidence. Review outstanding decisions together.
@@ -74,7 +77,9 @@ A pause or lost claim ends your authority immediately.
    the observer and portfolio. Defer new submissions in cooldown projects
    and until next_opening. Continue repairs, proof and discovery each day.
    Log the default choice, actual choice, reason and wake signal.
-3. **Verify.** Reproduce on the current base and test the exact candidate.
+3. **Verify.** Check fork push access, workflow permissions and the complete
+   incoming diff before expensive builds. Recheck before publication.
+   Reproduce on the current base and test the exact candidate.
    Capture the producer’s exit status before trimming output. Check skips and
    cache hits against the tested inputs. Rerun the original failing behavior
    directly on the candidate and verify the live result after publication.
