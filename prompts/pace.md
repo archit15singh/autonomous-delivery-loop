@@ -19,7 +19,8 @@ worker. Keep preparing the next contribution during verification and publication
    independent patch](../docs/worker-pace.md#prepare-the-next-patch) immediately.
    During intake, use `delivery.intake_activity "$state" --queue` with Python's
    module runner. Reuse its shared evidence through `delivery.pace.flow team`.
-   Refill from standby on each completion before broad scans. Prioritize
+   Delegate read-only triage of distinct issues from the first batch
+   immediately. Refill from standby on each completion before broad scans. Prioritize
    actionable PR follow-up, eligible patches and independent review alongside
    one next-issue reproduction when available. Verify the most promising
    lead immediately. A reproducible, unclaimed issue with maintainer demand

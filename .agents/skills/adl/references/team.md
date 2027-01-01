@@ -22,13 +22,20 @@ supervisor, observer, goal or background scheduler.
    python3 -B -m delivery.pace.flow team --slots "$free" --busy "$primary"
    ```
 
-   Give each scout the returned issue, excerpts and evidence key. Treat
-   `standby` as an ordered reserve. Check existing coverage, prior searches,
-   full discussion, active claims, contribution rules, linked work and a
-   runnable local control before dispatch. Skip unsuitable hardware, stale
-   invitations and platform gaps. Keep the full roster for later review.
-   The owner supplies any missing authenticated reads. Avoid separate anonymous
-   API searches by every child. A maintainer comment is not approval.
+   Dispatch read-only triage on the first usable batch before starting
+   another search. After checking scope, holds and overlap, give each free
+   scout a distinct issue, its excerpts, evidence key and any related local
+   snapshots. A reproduction suggestion starts as triage. Have scouts check
+   prior work, claims, platform requirements, competing fixes and the smallest
+   local control concurrently while Sol handles PRs and missing authenticated
+   reads. Give them the relevant evidence centrally. Do not serialize full
+   thread and source review in the owner before spawning scouts.
+
+   Keep `standby` as the next assignments. When a scout rules an issue out,
+   refill that slot immediately, even if the other scouts are still active.
+   Before authorizing any build or implementation, Sol must verify the full
+   discussion, contributor policy, coverage, hardware and live eligibility.
+   A maintainer comment is not approval.
    If `refresh_intake` is true, refresh on the next eligible intake. The
    snapshot expires after an hour or on restart. Never advance a cursor from
    these sampled issues. If exhausted, check actionable PRs or targeted older
