@@ -113,7 +113,7 @@
     "evals/replay.py": "5fed6c2fb8ffb1a5d78f04d4400292e3c4f2c5808379c93b3ba2b0f6413035c9",
     "evals/agent_cli.py": "0a70d50e2da91755131a25fc816f67d531b895ae4496466ac6971894c03098fe",
     "evals/summarize.py": "146baceafe74c611f304edf31643b320d9771c9e6bba7497fbf6765328f036d7",
-    "delivery/local_codex.py": "c62a188db71dc38a3cff8d8631ca933cea720b93635b8b1ec012b63881e475a6",
+    "delivery/local_codex.py": "4113b14953f16fe490be9b9c2626125cfa214298d89c887480f4577ab2c8ad5c",
     "delivery/codex_usage.py": "1d0f1ab76ea29bbfd4ba79963aa8b6695eaa6d9832b8c7610cbcb2d8ca9adc98",
     "delivery/codex_sessions.py": "84215fcc5ec4c2d4ce18d3739cbf11157e0dc2dd6467c659d609830654144d11",
     "delivery/run_state.py": "e517521a874cad0db1f986442fae689d115521ef45b83f8db5f6cae625523cfa",

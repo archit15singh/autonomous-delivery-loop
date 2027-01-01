@@ -19,8 +19,10 @@ second owner from a running loop. Existing chats keep their host model.
 In an existing chat select Sol Medium in the host for routine work.
 Neither command changes personal defaults.
 
-Keep implementation, verification, decisions and all authorized writes
-with the owner. Use the local watcher below for unchanged scans. When a
+Use one owner by default. Keep final verification, campaign decisions and
+all external writes with that owner. Export the current `ADL_RUN_ID` for
+every campaign helper. A single helper slot is shared by the
+[on-demand worker](#on-demand-worker) and the advisory tasks below. Use the local watcher below for unchanged scans. When a
 separate judgment is needed, pipe a focused question and relevant evidence
 to one ephemeral read-only helper, for example
 `python3 -B -m delivery.adl_codex triage < "$pass_dir/question.txt"`.
@@ -47,6 +49,40 @@ at activation and on scope changes. A summary never acknowledges an item.
 Keep a short handoff with pending choice, head, job handles, evidence paths,
 unresolved restrictions and next wake condition. Preserve the underlying
 records. At a planned session change, follow the handoff procedure first.
+
+## On-demand worker
+
+Use a second Sol Medium only while the owner has independent substantial
+work in another repository. Keep quick tasks, polling and tightly coupled
+fixes on the owner. Use the worker command instead of a second goal or a
+native child. It accepts a qualified or implementation proposal, a failing
+PR, requested changes or a branch refresh. Apply the usual approval, hold,
+project, disk and issue coverage checks first. Check the local repository
+identity and exact upstream revision, including the live PR head for repairs.
+Give the worker a short brief with the expected behavior and offline tests.
+
+```sh
+python3 -B -m delivery.adl_codex worker --primary "$owner_repo" --item "$item" \
+  --repo "$local_repo" --base "$sha" --allow "$source" --allow "$test" \
+  --output "$pass_dir/candidate.patch" < "$pass_dir/task.txt"
+```
+
+Use a tracked background process, save its handle, item, base and output
+path in the handoff, then continue the primary task. Reuse the handle after
+recovery. Do not wait, release ownership or retry the same assignment while
+it runs. A busy slot means continue solo. The worker gets a disposable
+checkout, no campaign claim, no network tools and no children. It checks
+the claim at five-second intervals and discards the patch on lost ownership,
+stale evidence or changes outside the file list. On pause revoke ownership
+immediately, then verify the worker stopped. The owner inspects the diff,
+rechecks live eligibility and the revision, records a separate intent before
+applying the candidate and reruns tests before any push. Clean up after review.
+
+Campaign helper token counts are under `$state/codex-usage/`. Include
+failed attempts and flag incomplete receipts. Count each call once alongside
+owner usage. Compare identical token counts at the reference model's rates,
+label estimates separately from billed credits and report new PR cohorts
+separately from inherited merges. Never treat a patch as a publication.
 
 ## Bind once
 

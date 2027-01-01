@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import time
 from tempfile import NamedTemporaryFile
 
 from .codex_usage import capture_sessions
@@ -79,7 +80,7 @@ def grader_permissions(protected):
 
 
 def run_codex(*, cwd, prompt, model, timeout, events, role, result=None, schema=None,
-              env=None, subagents=0, launcher=None, protected=(), effort="medium"):
+              env=None, subagents=0, launcher=None, protected=(), effort="medium", check_active=None):
     """Return the local process exit status, or 124 after killing a timed-out group."""
     check_local_runner(env)
     if effort not in ("low", "medium"):
@@ -143,7 +144,18 @@ def run_codex(*, cwd, prompt, model, timeout, events, role, result=None, schema=
         with subprocess.Popen([*args, "-"], cwd=cwd, env=env, stdin=subprocess.PIPE,
                               stdout=out, stderr=err, start_new_session=True) as proc:
             try:
-                proc.communicate(prompt.encode("utf-8"), timeout=timeout)
+                deadline = time.monotonic() + timeout
+                data = prompt.encode("utf-8")
+                while True:
+                    try:
+                        remaining = deadline - time.monotonic()
+                        proc.communicate(data, timeout=min(5, remaining) if check_active else remaining)
+                        break
+                    except subprocess.TimeoutExpired:
+                        if not check_active or time.monotonic() >= deadline:
+                            raise
+                        data = None
+                        check_active()
             except BaseException as exc:
                 try:
                     os.killpg(proc.pid, signal.SIGKILL)

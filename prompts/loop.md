@@ -44,7 +44,10 @@ A pause or lost claim ends your authority immediately.
    Never start a second observer.
    If campaign status lists a pending GPU job, [check its exact version](../docs/gpu-testing.md)
    and collect completed evidence before resubmission. Keep doing independent work.
-2. **Choose.** Refresh stale observations. Use the [ADL skill](../.agents/skills/adl/SKILL.md)
+2. **Choose.** Refresh stale observations and recover any running helper by handle. When two substantial
+   tasks are independent, assign the second to the [Sol worker](../docs/autonomous-campaign.md#on-demand-worker)
+   and continue the first. Keep one owner for all campaign and public writes.
+   Use the [ADL skill](../.agents/skills/adl/SKILL.md)
    to choose from current evidence. Review outstanding decisions together.
    Rotate [repeat intake](../.agents/skills/adl/references/coverage.md) across uncovered targets. Respect all project limits. Record intent
    and a one-sentence reason using [the pass commands](../docs/ci-follow-up.md#let-codex-choose-a-local-investigation).

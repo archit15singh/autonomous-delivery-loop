@@ -23,7 +23,7 @@ else:
 """)
         self.fake.chmod(0o700)
         self.enterContext(patch.dict(os.environ, PATH=f"{root}:{os.environ['PATH']}",
-                                    ADL_RUN_ID="old", GITHUB_ACTIONS="false"))
+                                    ADL_RUN_ID="", GITHUB_ACTIONS="false"))
 
     def route(self, task):
         result = subprocess.run([sys.executable, "-B", "-m", "delivery.adl_codex", task],
@@ -33,6 +33,7 @@ else:
         return args
 
     def test_fresh_owner(self):
+        self.enterContext(patch.dict(os.environ, ADL_RUN_ID="old"))
         for task in ("start", "resume"):
             args = self.route(task)
             self.assertEqual(args[args.index("--model")+1], "gpt-6.2-sol")
