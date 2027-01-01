@@ -33,7 +33,7 @@ def register(commands):
     propose.add_argument("--brief", type=Path, required=True, help="operator-authored task file")
     propose.add_argument("--allow", action="append", required=True, metavar="PATH")
     propose.add_argument("--output", type=Path, required=True, help="new attempt directory")
-    propose.add_argument("--model")
+    propose.add_argument("--model", default="gpt-6.2-sol")
     propose.add_argument("--timeout", type=int, choices=range(1, 601), default=180, metavar="SECONDS")
     propose.add_argument("--subagents", type=int, choices=range(MAX_SUBAGENTS + 1), default=0)
     upstream = commands.add_parser("upstream-replay")

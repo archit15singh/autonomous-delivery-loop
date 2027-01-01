@@ -191,7 +191,7 @@ containing `focus.json` and `queue.json`.
 ```sh
 pass_dir=$(mktemp -d)
 python3 -m delivery.upstream_next "$state" brief > "$pass_dir/first.json"
-python3 -m json.tool "$pass_dir/first.json"
+python3 -m delivery.upstream_brief "$pass_dir/first.json"
 ```
 
 Ask Codex to choose the most useful next step toward a verified merge and
@@ -231,10 +231,12 @@ python3 -m delivery.upstream_next "$state" note "$item" --snapshot "$pass_dir/fi
   --reason "$reason" --wake "$wake"
 # Investigate locally, then set result to the observed outcome and evidence path.
 python3 -m delivery.upstream_next "$state" brief > "$pass_dir/resume.json"
+python3 -m delivery.upstream_brief "$pass_dir/resume.json"
 # Check jobs, clean up as described below and set cleanup to the actual report.
 python3 -m delivery.upstream_next "$state" note "$item" --snapshot "$pass_dir/resume.json" \
   --reason "$reason" --wake "$wake" --result "$result" --cleanup "$cleanup"
-python3 -m delivery.upstream_next "$state" brief | python3 -m json.tool
+python3 -m delivery.upstream_next "$state" brief > "$pass_dir/after.json"
+python3 -m delivery.upstream_brief "$pass_dir/after.json"
 ```
 
 The example leaves evidence for review. Append `--handled "$item"` to the
@@ -255,7 +257,7 @@ baseline. Later notes advance only explicitly acknowledged versions. A new
 `brief` reads the atomically replaced `agent-pass.json`. Use `brief --since
 "$pass_dir/first.json"` for a direct comparison without advancing the checkpoint.
 Wake conditions guide the next session pass. They do not schedule an agent.
-Remove the two temporary snapshots after review. Return to the existing
+Remove the temporary snapshots after review. Return to the existing
 selector below to leave the pilot after reconciling pending work.
 
 #### Learn from a result

@@ -386,3 +386,29 @@ def prepare_note(args, snapshot):
             previous["intake"] = record["day"]
     previous.update(campaign=current["campaign"], versions=versions, handled=handled, last=record)
     return previous
+
+
+def compact(snapshot, requested=()):
+    """Display a saved brief without changing the evidence used by note."""
+    items = snapshot["items"]
+    last = (snapshot.get("last") or {}).get("choice")
+    keep = set(requested)
+    if last in items:
+        keep.add(last)
+    result = {k: v for k, v in snapshot.items() if k not in ("items", "versions", "scope")}
+    result.update(scope_count=len(snapshot["scope"]), scope_version=version(snapshot["scope"]),
+                  item_count=len(items), items={k: items[k] for k in sorted(keep)})
+    return result
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Show a compact view of a full saved ADL brief.")
+    parser.add_argument("snapshot", type=Path)
+    parser.add_argument("ids", nargs="*", help="Include details for these item IDs")
+    args = parser.parse_args()
+    try:
+        print(json.dumps(compact(json.loads(args.snapshot.read_text()), args.ids), separators=(",", ":")))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        parser.error(f"Cannot display brief or requested item: {exc}")

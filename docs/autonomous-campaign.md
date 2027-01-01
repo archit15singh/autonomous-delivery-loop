@@ -8,6 +8,46 @@ This pilot supports local work, observation and policy-authorized
 updates to verified fork branches. Use the recorded operator grant for
 owner-led delivery. Unattended jobs retain their separate policy.
 
+## Model and context
+
+For a new owner session from this checkout use `python3 -B -m delivery.adl_codex start`
+or, after an explicit resume request, `python3 -B -m delivery.adl_codex resume`.
+Each opens interactive Codex on GPT-6.2 Sol Medium with a 64,000-token
+automatic compaction threshold. The host may request workspace trust.
+The launch prompt follows the ownership procedure below. Never launch a
+second owner from a running loop. Existing chats keep their host model.
+In an existing chat select Sol Medium in the host for routine work.
+Neither command changes personal defaults.
+
+Keep implementation, verification, decisions and all authorized writes
+with the owner. Use the local watcher below for unchanged scans. When a
+separate judgment is needed, pipe a focused question and relevant evidence
+to one ephemeral read-only helper, for example
+`python3 -B -m delivery.adl_codex triage < "$pass_dir/question.txt"`.
+Choose the task by the work required.
+
+| Task | Model | Use |
+| --- | --- | --- |
+| triage | GPT-6.2 Sol Low | Compare new issue candidates and duplicates |
+| monitor | GPT-6 Luna Medium | Interpret changed CI or review output |
+| design | GPT-6.3 Astra Medium | Resolve a difficult design or persistent failure |
+| review | GPT-6.3 Astra Medium | Independently check a substantial candidate and its tests |
+
+Send the item ID, exact revision, question and short excerpts. Exclude
+credentials, run IDs and unrelated history. Verify advice against the source.
+If the helper fails, keep the work pending or handle it in the owner session.
+Never infer permission, successful CI or a merge from a helper answer.
+
+After compaction recover the current claim and [pass](../prompts/loop.md).
+Keep the full snapshot for `note` and `--since`. Display it with
+`python3 -B -m delivery.upstream_brief "$pass_dir/first.json" "$item"`
+to inspect an item. Omit the ID for the summary. It retains review IDs,
+holds, warnings, authorization and the last choice. Inspect the full roster
+at activation and on scope changes. A summary never acknowledges an item.
+Keep a short handoff with pending choice, head, job handles, evidence paths,
+unresolved restrictions and next wake condition. Preserve the underlying
+records. At a planned session change, follow the handoff procedure first.
+
 ## Bind once
 
 Before binding, identify the exact existing campaign, verify its scope, deadline,
