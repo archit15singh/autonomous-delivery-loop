@@ -351,6 +351,8 @@ def publish_branch(action, *, before_write=None):
 
 def execute(state, action, policy):
     kind = action["action"]
+    if posts_realm_evidence(action) and "post_realm_evidence" not in policy.get("authorized_writes", []):
+        raise ValueError("Posting evidence on an existing PR requires policy authorization")
     if kind in {"repair", "publish", "outreach"} and (gate := contribution_gate(project_rules(state), action)):
         raise ValueError(gate)
     if action.get("issue") and kind in {"qualify", "verify", "repair", "verify_candidate", "publish"}:
@@ -389,9 +391,6 @@ def execute(state, action, policy):
         return {"outcome": "merged", "evidence": result["mergeCommit"]["oid"]}
 
     if kind == "publish" and action["recipe"]["publish"].get("adapter") == "github_branch":
-        if (posts_realm_evidence(action)
-                and "post_realm_evidence" not in policy.get("authorized_writes", [])):
-            raise ValueError("Posting evidence on an existing PR requires policy authorization")
         return publish_branch(action)
     if action["recipe"][kind].get("adapter") == "test_realm":
         return upstream_realm_jobs.run(state, action)
