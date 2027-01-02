@@ -23,8 +23,9 @@ def partition(focus, ledger, holds, proposals=None):
         records = (proposals.get(key, {}) for key in row["proposals"].split())
         if {repo.casefold(), repo.split("/")[0].casefold()} & holds:
             group = "recheck"
-        elif row["open_prs"] or row["verified_window_merges"] or any(
-            entry.get("repository") != repo or entry.get("state") not in {"candidate", "dropped"}
+        elif any(
+            entry.get("repository") != repo
+            or entry.get("state") not in {"candidate", "dropped", "published", "closed", "merged"}
             for entry in records
         ):
             group = "represented"
@@ -77,7 +78,10 @@ def changes(repos, ledger, response):
     return result
 
 
-def covered(issue, coverage):
+def covered(issue, coverage, proposals):
+    if any(p.get("state") not in {"candidate", "dropped"} and
+           (p.get("issue") or "").casefold() == issue.casefold() for p in proposals.values()):
+        return True
     number = issue.rsplit("/", 1)[-1]
     return bool(re.search(rf"#{number}\b", coverage.get("next_action", "")))
 
@@ -101,7 +105,7 @@ def lead(repo, issue):
     title = issue["title"]
     if {"duplicate", "wontfix", "invalid", "question", "support"} & set(labels):
         return None
-    if re.search(r"(?i)\b(cuda|ptx|gpus?|rocm|nccl|kernels?)\b|^how (to|should|can|do)",
+    if re.search(r"(?i)\b(cuda|ptx|gpus?|rocm|nccl)\b|^how (to|should|can|do)",
                  " ".join([title, *labels])):
         return None
     claim = (r"(?i)\b(?:i(?:'|’)?m working on|i am working on|started working on|"

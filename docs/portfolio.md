@@ -5,12 +5,57 @@ PR feedback before discovery. A portfolio is optional. It orders investigation
 only. The existing claim, current policy, approval, scope and cutoff still
 govern every action. Keep campaign data under the local state directory.
 
+## Explore beyond the roster
+
+Use the roster as a starting point. After checking actionable PRs, give an
+available scout a public issue search alongside roster discovery. Rotate
+terms, languages and date ranges based on actual yield. For example, set
+`since` and `until` to dates in UTC and run from the checkout.
+
+```sh
+python3 -B -m delivery.explore "$state" \
+  --query "regression language:Python updated:$since..$until" \
+  --query "label:\"help wanted\" inference updated:$since..$until"
+```
+
+Each query reads one page. Follow `next_page` with `--page` on the same query.
+When `narrow_search` is true, split the date range or topic to avoid
+GitHub's 1,000-result search window. Treat incomplete results as partial.
+Results exclude tracked repositories and engagement holds. Check actual
+project adoption, contribution policy, assignments, linked work and full
+discussion. A help label and sample code are screening hints. Record why
+a lead matters and whether a local failing control is feasible. Narrow a
+busy search by date or topic to fit the available GitHub API budget. Reuse
+saved results until the evidence changes.
+
+For a read-only comparison with qualified tracked issues, run
+`python3 -B -m delivery.explore "$state" --compare reviewed.json`.
+Use the issue URL as the key and supply all six ratings together. Example:
+
+```json
+{
+  "https://github.com/example/runtime/issues/42": {
+    "ratings": {"reputation": 3, "ai_infrastructure": 4, "depth": 5,
+                "acceptance": 5, "responsiveness": 4, "reproducibility": 4},
+    "work_type": "implementation",
+    "evidence": "See review/42.md for the request, external merges and policy",
+    "test_evidence": "See review/42.log for the failing control"
+  }
+}
+```
+
+The result is a research list. A scout can investigate an outside lead
+without changing campaign files. Record selected leads in the handoff.
+Before implementation or publication, verify the operator grant covers
+the repository and reconcile the campaign scope, checkpoint and observer
+using the [operator guide](autonomous-campaign.md). A ranked result
+never modifies authorization or enters the worker queue.
+
 ## Set up the roster
 
-For a 500-target campaign keep the approved 250 and add 250 distinct projects
-only when the operator has approved that scope. Preserve earlier coverage,
-receipts, holds and deadlines. Use the same exact owner/repository names in
-focus.json, coverage.json and intake-priorities.json. Never add a target from a score.
+Preserve earlier coverage, receipts, holds and deadlines. Use the same
+exact owner/repository names in focus.json, coverage.json and
+intake-priorities.json. Never add a target from a score.
 Record group affiliations explicitly so that several SDKs from one company
 count as one organization. Use project or foundation names where appropriate.
 
@@ -60,10 +105,10 @@ Keep the factory report in portfolio.json separate from these inputs.
 
 ## Operating tiers
 
-Set the top-level `tier_sizes` in intake-priorities.json to `[50, 200, 250]`.
-Every repository belongs to one tier. The first 50 get focused investigation.
-The next 200 combine ongoing PR follow-up and discovery. Monitor the remaining
-250 for changes in need, policy or contributor ownership. Review actionable
+The optional `tier_sizes` sets the initial allocation. For example,
+`[50, 200, 250]` focuses on 50 projects, gives 200 the second tier, and
+puts all remaining projects in monitoring. At 501 projects the third tier
+contains 251, with no configuration change. Review actionable
 PRs in any tier first. A tier never removes a hold or grants publication rights.
 
 Run the portfolio again after evidence changes. The strongest qualified
@@ -72,15 +117,15 @@ issue per repository comes first, then repository scores. For equal discovery sc
 outside merges in a comparable sample, then older cursors. Use the same
 sample size and date window for every cohort. Keep company preferences
 out of issue scores and historical priority classifications. Keep open PRs in the second tier where possible. Activity includes
-unrepresented discovery projects across all tiers. The `monitor` list marks
+eligible discovery projects across all tiers. The `monitor` list marks
 the tier 3 subset. Check represented and gated rows separately. When a
 monitored project gains an invitation, verify it and record the full
 issue assessment. A qualifying score promotes the project on the next pass.
 Save the old and new ranks with the decision. Avoid treating a sampled fork
 as proof of independent authorship or a lack of flagged files as permission.
 
-The December allocation uses `portfolio_domain` for reporting. Retain old
-domain labels and priorities for historical comparisons. Verify 100 AI
+The historical December allocation used `portfolio_domain` for reporting. Retain old
+domain labels and priorities for historical comparisons. It included 100 AI
 inference and training projects, 80 agent, SDK and evaluation projects,
 60 GPU and compiler projects, 75 distributed systems and cloud projects,
 60 database and data engineering projects, 75 language and developer tool
@@ -119,18 +164,18 @@ update, employee contribution, bot approval or author association alone.
 Rate each factor from 0 (no support) to 5 (strongest evidence). Record links,
 dates and observations with the lead. The weighted sum divides each rating
 by five before applying the percentage. Scores are comparative judgements,
-not calibrated probabilities. The repository subtotal is out of 50. Only
+not calibrated probabilities. The repository subtotal is out of 30. Only
 complete eligible issues with positive depth, acceptance and reproducibility
 can enter the autonomous shortlist, scored out of 100.
 
 | Factor | Weight | Strong evidence |
 | --- | ---: | --- |
-| Reputation | 25% | Recognized engineering organization and ecosystem adoption |
-| AI infrastructure | 25% | Direct relevance to inference, training, agents or evaluation |
+| Reputation | 15% | Recognized engineering organization and ecosystem adoption |
+| AI infrastructure | 15% | Direct relevance to inference, training, agents or evaluation |
 | Technical depth | 20% | Substantive correctness, performance or architecture improvement |
-| Acceptance | 15% | Explicit maintainer need and comparable outside merges |
-| Responsiveness | 10% | Recent timely substantive reviews of comparable changes |
-| Reproducibility | 5% | Repeatable baseline failure and feasible exact-head verification |
+| Acceptance | 25% | Explicit maintainer need and comparable outside merges |
+| Responsiveness | 15% | Recent timely substantive reviews of comparable changes |
+| Reproducibility | 10% | Repeatable baseline failure and feasible exact-head verification |
 
 Rank eligible issues by the following bands, then by the existing score within
 each band. Use the same depth scale when reviewing the delivered diff.
@@ -149,7 +194,7 @@ leads without a type rank by depth. Reassess them before selection. Avoid
 inflating scope, splitting changes for volume or pursuing unrequested rewrites.
 Keep docs and tests needed by a feature with the feature.
 
-Compare NVIDIA, OpenAI and Anthropic first alongside high-value AI infrastructure.
+Use organization preferences only to break comparable discovery ties.
 Prefer a tested issue over a speculative brand opportunity. Record any choice
 that departs from the ranking. Recheck the current policy before publishing.
 
@@ -162,8 +207,8 @@ during the campaign and cutoff-github.json at reconciliation.
 python3 -B -m delivery.portfolio "$state" --audit "$state/cutoff-preview.json"
 ```
 
-Aim for ten verified merges daily, 100 repositories, 60 organizations and
-50 priority merges. Mark priority projects in advance. Classify new PRs by
+Treat daily, breadth and concentration targets as reporting benchmarks.
+Continue pursuing qualified work after crossing a benchmark. Mark priority projects in advance. Classify new PRs by
 reviewed diff as implementation, testing, documentation or other. Aim for
 75% substantial contributions. Only implementation or testing with a reviewed
 depth of 4 or 5 qualifies. Missing labels stay in the publication denominator.

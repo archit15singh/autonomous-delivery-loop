@@ -38,6 +38,19 @@ class TeamTests(TestCase):
         with self.assertRaises(ValueError):
             self.next_tasks(0)
 
+    def test_qualified_issues_keep_portfolio_order_across_prior_merges(self):
+        self.rows.clear()
+        self.data["coverage"]["org/a"].update(open_prs=1, verified_window_merges=1)
+        self.data["portfolio"]["issues"] = {
+            self.backlog[repo][0]["issue"]: dict(eligible=True, evidence="confirmed regression",
+                ratings=dict(acceptance=value, depth=4, responsiveness=4, reproducibility=4))
+            for repo, value in (("org/a", 5), ("org/b", 1))}
+        self.backlog["org/b"][0]["invited"] = True
+        self.assertEqual(self.next_tasks(1)[0]["repo"], "org/a")
+        self.data["proposals"]["a"] = dict(repository="org/a", issue=self.backlog["org/a"][0]["issue"],
+                                            state="published")
+        self.assertEqual(self.next_tasks(1)[0]["repo"], "org/b")
+
     def test_owner_lane_child_and_gate_exclusions(self):
         self.data["proposals"] = {"x": dict(repository="org/a"), "y": dict(repository="org/b")}
         self.brief.update(last=dict(choice="x"), holds=["org/d"])

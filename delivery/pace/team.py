@@ -64,7 +64,7 @@ def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=(), *, s
     queues, _ = intake(focus, ledger, holds, data["portfolio"], data["queue"],
                        data["merge-paths"], data["learning"], data["pass"])
     # Keep portfolio order for ties. An empty snapshot never launches blind searches.
-    qualified = {row["issue"] for row in queues["autonomous"]}
+    qualified = {row["issue"]: -i for i, row in enumerate(queues["autonomous"])}
     pool = []
     for row in queues["discovery"]:
         repo = row["repository"]
@@ -79,7 +79,7 @@ def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=(), *, s
             if key in done:
                 skipped["reviewed_lead"] += 1
                 continue
-            if url.casefold() in holds or covered(url, ledger[repo]):
+            if url.casefold() in holds or covered(url, ledger[repo], data["proposals"]):
                 skipped["held_or_covered"] += 1
                 continue
             body = lead.get("body", "")
@@ -87,7 +87,7 @@ def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=(), *, s
                 skipped["out_of_scope"] += 1
                 continue
             repro = bool(re.search(r"(?i)reproduc|expected behavior|code sample|```", body))
-            priority = (url in qualified, repro, lead["invited"], lead["maintainer"],
+            priority = (url in qualified, qualified.get(url, 0), repro, lead["invited"], lead["maintainer"],
                         "bug" in lead["labels"], history.get("reviewed_merges", 0) >= 2,
                         lead["updated"])
             role = "reproduction" if repro else "discovery"

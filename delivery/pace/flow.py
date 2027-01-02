@@ -87,8 +87,7 @@ def shortlist(data, brief, activity=None, *, skipped=None):
                 or {repo.lower(), repo.split("/")[0].lower(), row["item"].lower()} & set(brief["holds"])):
             skipped["scope_lane_or_hold"] += 1
             continue
-        if row["state"] == "screen" and (covered(row["item"], coverage)
-                or coverage.get("open_prs") or coverage.get("verified_window_merges")
+        if row["state"] == "screen" and (covered(row["item"], coverage, data["proposals"])
                 or repo in brief.get("portfolio", {}).get("cooldown", [])):
             skipped["covered_or_cooldown"] += 1
             continue

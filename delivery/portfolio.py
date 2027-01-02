@@ -12,8 +12,8 @@ from .upstream_holds import hold_keys
 from .work_intake import ISSUE_URL
 
 CONFIG = "intake-priorities.json"
-WEIGHTS = dict(reputation=25, ai_infrastructure=25, depth=20, acceptance=15,
-               responsiveness=10, reproducibility=5)
+WEIGHTS = dict(reputation=15, ai_infrastructure=15, depth=20, acceptance=25,
+               responsiveness=15, reproducibility=10)
 TARGETS = dict(daily_merges=10, repositories=100, organizations=60, priority_merges=50,
                substantive_percent=75, max_repository_percent=10)
 
@@ -38,6 +38,21 @@ def priority(kind, depth):
     if kind in ("documentation", "other") or depth <= 2:
         return "fallback"
     return "substantial" if depth >= 4 else "standard"
+
+
+# Stable sort preserves the six-factor score and rotation within each band.
+def preference(row):
+    bands = ("substantial", "standard", "fallback")
+    facts = row.get("history", {})
+    response = facts.get("response_percent")
+    minutes = row.get("estimated_minutes")
+    if minutes is not None and (type(minutes) is not int or minutes <= 0):
+        raise ValueError("Expected positive estimated_minutes")
+    return (bands.index(row.get("priority", "standard")),
+            not (row.get("work_type") in ("implementation", "testing") and bool(row.get("test_evidence"))),
+            -row["score"], facts.get("reviewed_merges", 0) < 2,
+            minutes or 60,
+            -(response if response is not None and facts.get("sampled", 0) >= 2 else 50))
 
 
 def rank(focus, ledger, holds, portfolio, evidence=None):
@@ -98,21 +113,6 @@ def rank(focus, ledger, holds, portfolio, evidence=None):
     for rows in queues.values():
         rows.sort(key=lambda r: (-r["score"], cursor(ledger[r["repository"]]),
                                  r["repository"], r.get("issue", "")))
-    # Stable sort preserves the six-factor score and rotation within each band.
-    bands = ("substantial", "standard", "fallback")
-
-    def preference(row):
-        facts = row.get("history", {})
-        response = facts.get("response_percent")
-        minutes = row.get("estimated_minutes")
-        if minutes is not None and (type(minutes) is not int or minutes <= 0):
-            raise ValueError("Expected positive estimated_minutes")
-        return (bands.index(row.get("priority", "standard")),
-                not (row.get("work_type") in ("implementation", "testing") and bool(row.get("test_evidence"))),
-                -row["score"], facts.get("reviewed_merges", 0) < 2,
-                minutes or 60,
-                -(response if response is not None and facts.get("sampled", 0) >= 2 else 50))
-
     for lane in ("discovery", "autonomous"):
         queues[lane].sort(key=preference)
     if "tier_sizes" in portfolio:
@@ -121,12 +121,18 @@ def rank(focus, ledger, holds, portfolio, evidence=None):
     return queues
 
 
-def assign_tiers(queues, sizes, profiles, ledger, preferred=()):
-    """Reserve active slots for qualified leads, then open discovery. Never change gates."""
+def tier_sizes(sizes, count):
+    """Keep the first two target sizes and let the monitoring tier absorb growth."""
     if (not isinstance(sizes, list) or len(sizes) != 3
             or any(type(n) is not int or n <= 0 for n in sizes)
-            or sum(sizes) != len(profiles)):
-        raise ValueError("Three positive tier sizes must cover the entire portfolio")
+            or sum(sizes) > count):
+        raise ValueError("Expected three positive tier sizes within the portfolio")
+    return [*sizes[:2], count - sum(sizes[:2])]
+
+
+def assign_tiers(queues, sizes, profiles, ledger, preferred=()):
+    """Reserve active slots for qualified leads, then open discovery. Never change gates."""
+    sizes = tier_sizes(sizes, len(profiles))
     # The first lead per repository has its strongest evidence-backed score.
     order = dict.fromkeys(row["repository"] for row in queues["autonomous"])
     if not isinstance(preferred, (list, tuple)) or not all(isinstance(x, str) for x in preferred):
