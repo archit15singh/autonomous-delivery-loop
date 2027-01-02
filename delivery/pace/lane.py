@@ -4,7 +4,8 @@ import subprocess
 import sys
 import time
 
-from delivery.campaign import active, lock, owner_guard
+from delivery.campaign import active, held, lock, owner_guard
+from .pace import read
 
 
 def log(*s):
@@ -30,6 +31,11 @@ def take(jobs, claim):
         return None
     # Give explicitly staged jobs precedence over reserve work.
     selected = (ready or reserve).pop(ready.index(patches[0]) if patches else 0)
+    if patches:
+        state = jobs.parent.parent
+        receipt = state / "heavy.json"
+        if held(state / ".heavy.lock") or (receipt.exists() and read(receipt).get("status") in {"running", "interrupted"}):
+            return None
     running = selected.rename(selected.with_suffix(".running"))
     for packet in reserve[: max(0, 3 - len(ready))]:
         packet.rename(packet.with_suffix(".ready"))

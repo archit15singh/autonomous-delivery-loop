@@ -15,7 +15,7 @@ from delivery.revisions import FULL_REVISION
 from delivery.upstream_brief import build, load, version
 from .batch import submit
 
-STATES = ("changes_requested", "implementation", "qualified", "ci_failed", "refresh")
+STATES = ("changes_requested", "ci_failed", "refresh", "implementation", "qualified")
 
 
 def wake(brief, skipped, refresh=False):
@@ -96,7 +96,7 @@ def shortlist(data, brief, activity=None, *, skipped=None):
             row["next_action"] = str(coverage.get("next_action", ""))[:200]
         row["reviewed_merges"] = history.get(repo, {}).get("reviewed_merges", 0)
         result.append(row)
-    return sorted(result, key=lambda r: (r["state"] not in STATES[:3],
+    return sorted(result, key=lambda r: (STATES.index(r["state"]) if r["state"] in STATES else len(STATES),
                                           not any(label.casefold() in {"help wanted", "contributions welcome",
                                                                        "contributions-welcome", "confirmed"}
                                                   for label in r.get("labels", [])),

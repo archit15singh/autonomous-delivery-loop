@@ -179,11 +179,18 @@ def record(state, args, now):
     elif args.repository or args.issue or args.status not in TRANSITIONS.get(current["state"], set()):
         raise ValueError("Invalid proposal transition")
     reviewed = current.get("reviewed_non_fixes", [])
+    managed = (state / "campaign.json").exists()
+    candidate = managed and args.status == "candidate" and not current["history"]
     if new_reviews:
-        if (not followup and args.status != "qualified") or not current.get("issue") or not args.evidence.strip():
+        if (not followup and not candidate and args.status != "qualified") or not current.get("issue") or not args.evidence.strip():
             raise ValueError("Reviewed references require issue-backed qualification or follow-up evidence")
         reviewed = sorted(set(reviewed) | set(new_reviews))
-    if followup or (current.get("issue") and args.status in {"qualified", "implementation", "ready"}):
+    scope = (getattr(args, "scope_review", None) or "").strip()
+    if managed and args.status == "verification" and current["state"] == "implementation" and not scope:
+        raise ValueError("Review the minimal diff and regression controls with --scope-review")
+    if scope and args.status != "verification":
+        raise ValueError("Scope review belongs on the verification transition")
+    if current.get("issue") and (followup or candidate or args.status in {"qualified", "implementation", "ready"}):
         coverage = issue_coverage(current["issue"], reviewed_non_fixes=reviewed)
         if coverage["route"] != "eligible":
             links = " ".join(coverage.get("related_prs", []))
@@ -201,6 +208,8 @@ def record(state, args, now):
         raise ValueError("A PR URL is only accepted on publication")
     current["history"].append({"at": now, "from": current.get("state"),
                                "to": args.status, "evidence": args.evidence})
+    if scope:
+        current["history"][-1]["scope_review"] = scope
     current["state"] = args.status
     proposals[args.id] = current
     from .campaign import mutation
@@ -239,15 +248,16 @@ def main():
     clear = command("clear", "Local write under lock. Remove a deferral and refresh the report.")
     clear.add_argument("id")
     update = command("record", "Local write under lock. Update a proposal and refresh the report. Issue-backed "
-                            "qualification, implementation and readiness read GitHub.")
+                            "managed registration, qualification, implementation and readiness read GitHub.")
     update.add_argument("id")
     update.add_argument("status")
+    update.add_argument("--scope-review", help="Why the diff is necessary and what was excluded")
     update.add_argument("--repository")
     update.add_argument("--issue", help="Same-repository GitHub issue URL for a new proposal")
     update.add_argument("--pr")
     update.add_argument("--evidence", required=True)
     update.add_argument("--reviewed-reference", action="append", default=[],
-                        help="On qualification or a tracking issue follow-up, identify a merged PR that leaves this work unresolved")
+                        help="On campaign registration, qualification or follow-up, identify a merged PR that leaves this work unresolved")
     args = parser.parse_args()
     state = args.state
     now = datetime.now(timezone.utc).isoformat()

@@ -140,6 +140,10 @@ verified result, pending work, scan warnings, free space and next check.
 `status` records local ownership. `host_status` reads the owner's Codex goal
 from the local goals database in read-only mode, falling back to `unknown`.
 Check `scan_age_seconds` and `pace_age_seconds` for stale observations.
+Inspect `health` for actual worker, reporter and heavy locks, orphaned jobs
+and interrupted work. A reporter older than 60 seconds needs investigation.
+[Reconcile the build](worker-pace.md#one-heavy-command-at-a-time) before retry.
+A missing heartbeat never authorizes a second worker or an automatic resume.
 Verify actual goal, observer, worker and scheduler
 activity separately. Mark unverified handles unknown even when local
 ownership is clear. For steering, use

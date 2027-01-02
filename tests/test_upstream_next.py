@@ -10,6 +10,30 @@ from delivery.upstream_next import main, write, project, read, record, select_ne
 
 
 class NextStepTests(unittest.TestCase):
+    @patch("delivery.upstream_next.issue_coverage")
+    @patch("delivery.campaign.mutation")
+    def test_managed_candidate_and_scope_review(self, mutation, coverage):
+        state = Path(self.enterContext(TemporaryDirectory()))
+        write(state / "campaign.json", {})
+        args = Namespace(id="proposal:example", status="candidate", repository="example/repo",
+                         issue="https://github.com/example/repo/issues/42", evidence="source", pr=None)
+        coverage.return_value = dict(route="skip", reason="existing_open_pr")
+        with self.assertRaisesRegex(ValueError, "existing_open_pr"):
+            record(state, args, "now")
+        self.assertFalse((state / "proposals.json").exists())
+        coverage.return_value = dict(route="eligible")
+        record(state, args, "now")
+        args.issue = args.repository = None
+        for args.status in ("qualified", "implementation"):
+            record(state, args, "now")
+        args.status = "verification"
+        with self.assertRaisesRegex(ValueError, "scope-review"):
+            record(state, args, "now")
+        args.scope_review = "Only the parser and its failing control"
+        record(state, args, "now")
+        item = read(state / "proposals.json", {})[args.id]
+        self.assertEqual(item["history"][-1]["scope_review"], args.scope_review)
+
     def test_standing_hold_survives_a_queue_without_hold_metadata(self):
         with TemporaryDirectory() as root:
             write(Path(root) / "queue.json", {"pull_requests": [{
