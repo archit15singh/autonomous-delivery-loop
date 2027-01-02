@@ -1,3 +1,5 @@
+from difflib import unified_diff
+from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
@@ -6,11 +8,67 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from delivery.upstream import replay
+from delivery.run_index import run_record
+from delivery.upstream import INPUT_DIRECTORY, replay
 from delivery.upstream_pr import prepare
 
 
 class UpstreamReplayTests(unittest.TestCase):
+    def test_same_file_regression_proves_the_unfixed_baseline(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            repo = root / "repo"
+            repo.mkdir()
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+
+            git("init", "--quiet")
+            git("config", "user.name", "ADL Test")
+            git("config", "user.email", "adl@example.invalid")
+            source = repo / "app.py"
+            old = "value = 'old'\n" + "\n" * 4
+            test = "print(value)\nraise SystemExit(value != 'new')\n"
+            source.write_text(old)
+            git("add", "app.py")
+            git("commit", "--quiet", "-m", "base")
+            base = git("rev-parse", "HEAD")
+            source.write_text(old.replace("'old'", "'new'") + test)
+            git("commit", "--quiet", "-am", "candidate")
+            candidate = git("rev-parse", "HEAD")
+            fixture = root / "regression.patch"
+            contract = root / "contract.json"
+
+            def write_contract(patch):
+                fixture.write_text(patch)
+                contract.write_text(json.dumps({
+                    "base": base, "candidate": candidate, "allowed_paths": ["app.py"],
+                    "regression_paths": [], "regression_patch": fixture.name,
+                    "replay_inputs": {fixture.name: sha256(fixture.read_bytes()).hexdigest()},
+                    "command": [sys.executable, "app.py"],
+                    "before": {"exit": 1, "contains": "old"},
+                    "after": {"exit": 0, "contains": "new"},
+                }))
+
+            def patch_for(path, before, after):
+                return "".join(unified_diff(
+                    before.splitlines(keepends=True), after.splitlines(keepends=True),
+                    "a/" + path, "b/" + path,
+                ))
+
+            write_contract(patch_for("app.py", old, old + test))
+            receipt = replay(repo, contract, root / "verified")
+            self.assertEqual(receipt["verdict"], "verified")
+            self.assertEqual(receipt["regression_patch"], fixture.name)
+
+            write_contract(patch_for("app.py", old, source.read_text()))
+            with self.assertRaisesRegex(ValueError, "applies the entire candidate"):
+                replay(repo, contract, root / "masked")
+
+            write_contract(patch_for("unrelated.py", "", "changed\n"))
+            with self.assertRaisesRegex(ValueError, "only files changed by the candidate"):
+                replay(repo, contract, root / "outside")
+
     def test_replay_requires_the_reported_failure_and_the_candidate_success(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)
@@ -62,6 +120,46 @@ class UpstreamReplayTests(unittest.TestCase):
             self.assertEqual(receipt["before"]["exit"], 1)
             self.assertFalse(receipt["before"]["signal_observed"])
             self.assertTrue(receipt["after"]["passed"])
+
+            driver = root / "probe.py"
+            driver.write_text(
+                "import sys\n"
+                "from pathlib import Path\n"
+                "sys.path.insert(0, str(Path.cwd()))\n"
+                "exec(Path('regression.py').read_text())\n"
+            )
+            data["before"]["contains"] = "version=old"
+            data["command"] = [sys.executable, "{inputs}/probe.py"]
+            contract.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "undeclared replay input"):
+                replay(repo, contract, root / "undeclared")
+
+            data["replay_inputs"] = {"probe.py": sha256(driver.read_bytes()).hexdigest()}
+            contract.write_text(json.dumps(data))
+            output = root / "pinned"
+            receipt = replay(repo, contract, output)
+            self.assertEqual(receipt["verdict"], "verified")
+            self.assertEqual(receipt["replay_inputs"], data["replay_inputs"])
+            driver.write_text("raise SystemExit('changed verifier')\n")
+            with self.assertRaisesRegex(ValueError, "replay input digest mismatch"):
+                replay(repo, contract, root / "modified")
+            self.assertFalse((root / "modified").exists())
+
+            archive = output / INPUT_DIRECTORY
+            self.assertEqual(replay(repo, archive / "contract.json",
+                                    root / "copied")["verdict"], "verified")
+            (output / "receipt.json").write_text(json.dumps(receipt))
+            spec = output / "run.json"
+            spec.write_text(json.dumps({
+                "id": "pinned", "head": candidate, "base": base, "factory_revision": candidate,
+                "finished_at": "2026-01-01T00:00:00Z", "receipts": {"readiness": "receipt.json"},
+            }))
+            index = root / "index"
+            record = run_record(spec, index)
+            self.assertEqual(record["provenance"]["replay_inputs"], data["replay_inputs"])
+            (archive / "probe.py").write_text(driver.read_text())
+            with self.assertRaisesRegex(ValueError, "replay input digest mismatch"):
+                run_record(spec, root / "tampered")
 
     @patch.dict("os.environ", {"GITHUB_ACTIONS": "false"})
     def test_prepare_requires_local_setup_controls_suite_and_exact_head(self):

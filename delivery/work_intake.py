@@ -1,7 +1,10 @@
 """Route candidate issues and prepare review findings for the next worker."""
+import json
+from pathlib import Path
 import re
+import subprocess
 
-from .github import LOOKUP_ERRORS, gh_json
+from .github import LOOKUP_ERRORS, PR_URL, gh_json
 
 
 ISSUE_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/issues/([1-9][0-9]*)", re.ASCII)
@@ -93,9 +96,75 @@ def issue_coverage(url, *, reviewed_non_fixes=()):
     return result
 
 
-def intake(issue):
+def load_engagement_holds():
+    """Share the operator's private policy across linked Git worktrees."""
+    try:
+        listing = subprocess.run(["git", "worktree", "list", "--porcelain", "-z"],
+                                 text=True, capture_output=True, check=False)
+    except FileNotFoundError:
+        listing = None
+    roots = [Path.cwd()]
+    if listing and listing.returncode == 0:
+        roots = [Path(field.removeprefix("worktree ")) for field in listing.stdout.split("\0")
+                 if field.startswith("worktree ")]
+    paths = {roots[0] / ".adl" / "upstream-ci", Path.cwd() / ".adl" / "upstream-ci"}
+    for root in roots:
+        pointer = root / ".adl" / "active-campaign"
+        if pointer.is_file():
+            state = Path(json.loads(pointer.read_text()))
+            if not state.is_absolute() or not state.is_dir():
+                raise ValueError("invalid campaign path for engagement holds")
+            paths.update((root / ".adl" / "upstream-ci", state))
+    holds = {}
+    for folder in sorted(paths):
+        holds.update(read_holds(folder / "engagement-holds.json"))
+    return holds
+
+
+def read_holds(path):
+    try:
+        records = json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+    if not isinstance(records, list):
+        raise ValueError("engagement holds must be a list")
+    holds = {}
+    for record in records:
+        if not isinstance(record, dict) or record.get("state") != "do_not_engage":
+            raise ValueError("expected a reviewed engagement hold")
+        scope = record.get("scope")
+        key = record.get(scope) if scope in ("organization", "repository") else None
+        source = record.get("source")
+        if not isinstance(key, str) or not key or not isinstance(source, str):
+            raise ValueError("engagement hold requires a target and evidence")
+        key = key.casefold()
+        pr = PR_URL.fullmatch(source)
+        target = pr[1] if pr else source.removeprefix("https://github.com/")
+        expected = target.split("/", 1)[0] if scope == "organization" else target
+        if (not re.fullmatch(r"[\w.-]+/[\w.-]+", target, re.ASCII)
+                or not source.startswith("https://github.com/") or expected.casefold() != key or key in holds):
+            raise ValueError("engagement hold needs distinct evidence for the blocked target")
+        holds[key] = source
+    return holds
+
+
+def engagement_hold(url, holds):
+    issue = ISSUE_URL.fullmatch(url) if isinstance(url, str) else None
+    if not issue:
+        return None
+    repo = issue[1].casefold()
+    source = holds.get(repo) or holds.get(repo.split("/", 1)[0])
+    if source:
+        return {"route": "skip", "reason": "upstream_engagement_blocked", "evidence": source}
+
+
+def intake(issue, *, holds=None):
     """Route repository facts supplied by an authenticated intake or the operator."""
-    for key, reason in (("solved", "already_solved"), ("duplicate", "existing_fix"), ("assigned", "existing_claim"),
+    blocked = engagement_hold(issue.get("issue"), holds or {})
+    if blocked:
+        return blocked
+    for key, reason in (("engagement_blocked", "upstream_engagement_blocked"),
+                        ("solved", "already_solved"), ("duplicate", "existing_fix"), ("assigned", "existing_claim"),
                         ("maintainer_only", "maintainer_owned"), ("locked", "locked")):
         if issue.get(key) is True:
             return {"route": "skip", "reason": reason}
@@ -103,6 +172,12 @@ def intake(issue):
         return {"route": "skip", "reason": "issue_not_open"}
     if issue.get("policy_checked") is not True:
         return {"route": "wait", "reason": "contribution_policy_unchecked"}
+    if issue.get("human_alignment_required") is True:
+        url = issue.get("issue", "")
+        evidence = issue.get("human_alignment_evidence")
+        if (not isinstance(evidence, str) or not url
+                or not re.fullmatch(re.escape(url) + r"#issuecomment-[1-9][0-9]*", evidence)):
+            return {"route": "wait", "reason": "human_alignment_required"}
     if issue.get("scope_agreed") is not True:
         return {"route": "plan", "reason": "scope_unconfirmed"}
     if not issue.get("reproduction"):
@@ -113,7 +188,7 @@ def intake(issue):
     return {"route": "implement", "reason": "scoped_reproducible_issue", "acceptance": cases}
 
 
-def rank_issues(candidates):
+def rank_issues(candidates, *, holds=None):
     """Order eligible issues using reviewed facts; keep skipped issues visible."""
     if not isinstance(candidates, list):
         raise ValueError("expected a list of issue facts")
@@ -133,7 +208,7 @@ def rank_issues(candidates):
                 or type(fit) is not int or not 0 <= fit <= 100
                 or type(effort) is not int or not 1 <= effort <= 5):
             raise ValueError("rank using impact 1–5, repository fit 0–100, and effort 1–5")
-        row = {"issue": url, **intake(item), "maintainer_requested": requested,
+        row = {"issue": url, **intake(item, holds=holds), "maintainer_requested": requested,
                "impact": impact, "repository_fit": fit, "effort": effort}
         rows.append(row)
     eligible = sorted((row for row in rows if row["route"] == "implement"),
@@ -157,11 +232,14 @@ def review_handoff(record, findings):
             "review": record.get("review", {}).get("action")}
 
 
-def check_issue(url, facts):
+def check_issue(url, facts, *, holds=None):
     """Refresh GitHub state, claim and linked fixes immediately before dispatch."""
     match = ISSUE_URL.fullmatch(url)
     if not match:
         raise ValueError("expected an exact GitHub issue URL")
+    blocked = engagement_hold(url, holds or {})
+    if blocked:
+        return {**blocked, "issue": url}
     repository, number = match.groups()
     owner, repo = repository.split("/")
     query = """
@@ -185,7 +263,7 @@ def check_issue(url, facts):
         return {"route": "wait", "reason": "linked_fixes_incomplete"}
     if facts.get("updated_at") and facts["updated_at"] != issue["updatedAt"]:
         return {"route": "wait", "reason": "issue_changed_since_intake"}
-    return {**intake({**facts, "state": issue["state"], "locked": issue["locked"],
+    return {**intake({**facts, "issue": url, "state": issue["state"], "locked": issue["locked"],
                       "assigned": issue["assignees"]["totalCount"] > 0,
                       "duplicate": facts.get("duplicate") is True or
                       any(pr["state"] in {"OPEN", "MERGED"} for pr in linked["nodes"])}),

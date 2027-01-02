@@ -76,6 +76,17 @@ Open `.adl/evidence.json` to see the verdict, revision and deployment. The [live
 <a id="see-a-change-through-delivery"></a>
 <a id="documentation"></a>
 
+### Run the standalone verifier
+
+Run `python3 -B -m delivery.proof demo --state .adl/first-run` from a full
+checkout with a fresh state directory. The demo checks two historical commits.
+The first fails the behavior probe. The repaired revision passes it.
+Read the comparison in `.adl/first-run/report.md`.
+
+For a separate application, see the [verifier guide](docs/verifier.md).
+Install with `python3 -m pip install .` in a virtual environment to use
+`adl-verify verify --help` and `adl-verify report RECEIPT.json`.
+
 ## Go further
 
 - [Run local Codex workers](docs/factory-operations.md) or [resume an interrupted delivery](docs/loop-recovery.md).

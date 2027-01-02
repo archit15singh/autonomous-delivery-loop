@@ -7,7 +7,7 @@ from . import factory_benchmark as benchmark
 from . import factory_evidence as evidence
 from . import factory_learning as learning
 from .factory_resume import resume
-from . import factory_score, run_index, work_intake
+from . import contribution_trust, factory_score, run_index, work_intake
 from . import factory_publish as publication
 from . import canary, product_runtime, runtime_cli
 from .revisions import FULL_REVISION, git
@@ -20,7 +20,7 @@ from . import review_improvement
 from .factory_lifecycle import github_events, read_analysis_run, revert_events
 from .factory_replay import replay_change
 from . import factory_workflow as engine
-from .upstream_ci import attach_local_replay
+from .upstream_ci import attach_local_replay, inspect_prs
 from .verify import Contract
 
 
@@ -78,6 +78,18 @@ def register(commands):
     score.add_argument("ci", type=Path)
     score.add_argument("--runs", type=Path)
     score.add_argument("--candidate", action="append", nargs=2, metavar=("ISSUE_URL", "RECEIPT"))
+    trust = actions.add_parser("trust-report", help="assess upstream maintenance and evidence without public writes")
+    trust.add_argument("ci", type=Path)
+    trust_mode = trust.add_mutually_exclusive_group()
+    trust_mode.add_argument("--dependencies", type=Path, help="latest upstream-ci snapshot for shared CI fix PRs")
+    trust_mode.add_argument("--refresh", action="store_true", help="collect current tracked PRs and shared fixes read-only")
+    trust.add_argument("--reconcile", action="store_true", help="show stale facts separately on a saved snapshot")
+    trust.add_argument("--facts", type=Path, help="reviewed facts bound to exact revisions")
+    trust.add_argument("--runs", type=Path)
+    trust.add_argument("--as-of")
+    trust.add_argument("--idle-days", type=int, default=30)
+    trust.add_argument("--maintenance-days", type=int, default=30, help="age before maintenance replay is due")
+    trust.add_argument("--draft", help="select a PR for a local writing brief")
     portfolio = actions.add_parser("portfolio")
     portfolio.add_argument("ci", type=Path)
     portfolio.add_argument("ledger", type=Path)
@@ -104,6 +116,7 @@ def register(commands):
     issue_run.add_argument("issue")
     issue_run.add_argument("spec", type=Path)
     issue_run.add_argument("--approval", type=Path)
+    issue_run.add_argument("--publication-approval", type=Path, help="operator approval for the exact verified draft")
     issue_run.add_argument("--ledger", type=Path, required=True)
     issue_run.add_argument("--receipts", type=Path, required=True)
     issue_run.add_argument("--index", type=Path, help="add the verified publication to the run index")
@@ -258,6 +271,24 @@ def dispatch(args):
         report = evidence.portfolio(records, read(args.ledger), attachments)
         report["scorecard"] = factory_score.score(records)
         return report, 0
+    if op == "trust-report":
+        snapshots = read(args.ci)
+        facts = read(args.facts) if args.facts else []
+        dependencies = read(args.dependencies) if args.dependencies else []
+        if args.refresh:
+            snapshots = inspect_prs([row["url"] for row in snapshots], review=True)
+            dependency_urls = [fact["evidence"] for fact in facts if fact["kind"] == "upstream_ci_dependency"]
+            if dependency_urls:
+                dependencies = inspect_prs(dependency_urls, review=True)
+        if args.runs:
+            attach_local_replay(snapshots, run_index.indexed_runs(args.runs), include_closed=True)
+        result = contribution_trust.report(snapshots, facts, as_of=args.as_of, idle_days=args.idle_days,
+                                           maintenance_days=args.maintenance_days,
+                                           evidence_root=args.facts.parent if args.facts else None,
+                                           dependencies=dependencies, reconcile=args.refresh or args.reconcile)
+        if args.refresh and not args.draft:
+            result["observations"] = {"contributions": snapshots, "dependencies": dependencies}
+        return (contribution_trust.draft(result, args.draft) if args.draft else result), 0
     if op == "record-run":
         return run_index.run_record(args.spec, args.runs), 0
     if op == "assess-process":
@@ -269,16 +300,20 @@ def dispatch(args):
             run_index.index_spool(args.spool, args.runs)
         return learning.mine(args.runs, minimum=args.minimum), 0
     if op == "rank-issues":
-        return work_intake.rank_issues(read(args.candidates)), 0
+        return work_intake.rank_issues(read(args.candidates), holds=work_intake.load_engagement_holds()), 0
     if op == "intake":
         facts = read(args.issue)
-        return (work_intake.check_issue(args.github_issue, facts) if args.github_issue else work_intake.intake(facts)), 0
+        holds = work_intake.load_engagement_holds()
+        result = (work_intake.check_issue(args.github_issue, facts, holds=holds) if args.github_issue else
+                  work_intake.intake(facts, holds=holds))
+        return result, 0
     if op == "approve-issue":
         return issue_delivery.approve(args.issue, args.spec, args.subagents), 0
     if op == "issue-run":
         result = issue_delivery.run_issue(Path.cwd(), args.issue, args.spec, args.approval,
                                           args.ledger, args.receipts, args.model, args.timeout, args.index,
-                                          retry_generation=args.retry_generation, subagents=args.subagents)
+                                          retry_generation=args.retry_generation, subagents=args.subagents,
+                                          publication_approval=args.publication_approval)
         return result, 3 if result["state"] in {"generation_interrupted", "reconciliation_required"} else 0
     if op == "cold-review":
         return feedback.review(Path.cwd(), feedback.live_review_subject(args.pr),

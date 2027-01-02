@@ -310,7 +310,7 @@ def inspect_prs(urls, *, review=False, previous=(), discussion=False):
         return list(workers.map(inspect, targets))
 
 
-def attach_local_replay(records, runs):
+def attach_local_replay(records, runs, *, include_closed=False):
     """Compare GitHub's current revisions with operator-owned indexed replays."""
     indexed = defaultdict(list)
     for run in runs:
@@ -318,7 +318,7 @@ def attach_local_replay(records, runs):
             indexed[run["pr"].lower()].append(run)
 
     for record in records:
-        if record.get("state") != "OPEN":
+        if record.get("state") != "OPEN" and not (include_closed and record.get("state") in {"MERGED", "CLOSED"}):
             continue
         status, latest = replay_status(indexed[record["url"].lower()], record["head"], record["base"])
         evidence = {"status": status}

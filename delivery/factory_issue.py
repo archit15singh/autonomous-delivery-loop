@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -109,17 +110,13 @@ def generate(repo, paths, plan, spec, model, timeout, key):
     return candidate
 
 
-def publish(repo, paths, plan, candidate):
-    branch = f"factory/issue-{plan['number']}"
-    ref = f"refs/heads/{branch}"
-    remote = f"git@github.com:{REPOSITORY}.git"
+def draft_publication(paths, plan, candidate):
     base = plan["base"]
     before = json.loads((paths / "baseline.json").read_text())
     after = json.loads((paths / "candidate.json").read_text())
     def counts(receipt):
         return f"{sum(p['passed'] for p in receipt['probes'])}/{len(receipt['probes'])}"
-    body = paths / "draft.md"
-    body.write_text(
+    body = (
         f"""Refs #{plan['number']}
 
 Approved issue → sandboxed Codex patch → trusted HTTP verifier → draft PR.
@@ -133,22 +130,42 @@ The HTTP service ran in an isolated local staging process. The trusted policy te
 ran on the approved base and GitHub runs the candidate checks after publication.
 """
     )
-    refs = git("ls-remote", remote, ref, cwd=repo).decode().split()
-    if not refs:
-        git("push", f"--force-with-lease={ref}:", remote, f"{candidate}:{ref}", cwd=repo)
-    elif refs != [candidate, ref]:
-        raise ValueError("existing draft branch differs from verified candidate")
+    (paths / "draft.md").write_text(body)
+    intent = {"action": "push_and_open_owned_draft", "repository": REPOSITORY, "issue": plan["issue"],
+              "base": base, "candidate": candidate, "branch": f"factory/issue-{plan['number']}",
+              "title": f"Resolve owned issue #{plan['number']}", "body_sha256": sha256(body.encode()).hexdigest()}
+    return intent, body
+
+
+def publish(repo, paths, plan, candidate, *, approved):
+    intent, body = draft_publication(paths, plan, candidate)
+    if approved != intent:
+        raise ValueError("public draft content differs from the approved action")
+    branch = intent["branch"]
+    ref = f"refs/heads/{branch}"
+    remote = f"git@github.com:{REPOSITORY}.git"
+    base = plan["base"]
     existing = gh_json("pr", "list", "--repo", REPOSITORY, "--head", branch,
                        "--base", "main", "--state", "all", "--json", "url")
     if len(existing) > 1:
         raise ValueError("found multiple drafts for the issue branch")
-    url = existing[0]["url"] if existing else subprocess.check_output(
-        ["gh", "pr", "create", "--repo", REPOSITORY, "--base", "main", "--head", branch,
-         "--title", f"Resolve owned issue #{plan['number']}", "--draft", "--body-file", str(body)],
-        text=True).strip()
-    pr = gh_json("pr", "view", url, "--json", "url,headRefOid,baseRefOid,isDraft")
-    if pr != {"url": url, "headRefOid": candidate, "baseRefOid": base, "isDraft": True}:
-        raise ValueError("draft PR identity does not match the verified candidate")
+    if existing:
+        url = existing[0]["url"]
+    else:
+        refs = git("ls-remote", remote, ref, cwd=repo).decode().split()
+        if not refs:
+            git("push", f"--force-with-lease={ref}:", remote, f"{candidate}:{ref}", cwd=repo)
+        elif refs != [candidate, ref]:
+            raise ValueError("existing draft branch differs from verified candidate")
+        url = subprocess.check_output(
+            ["gh", "pr", "create", "--repo", REPOSITORY, "--base", "main", "--head", branch,
+             "--title", intent["title"], "--draft", "--body-file", "-"],
+            input=body, text=True).strip()
+    pr = gh_json("pr", "view", url, "--json", "url,headRefOid,baseRefOid,isDraft,state,title,body")
+    expected = {"url": url, "headRefOid": candidate, "baseRefOid": base, "isDraft": True,
+                "state": "OPEN", "title": intent["title"], "body": body}
+    if pr != expected:
+        raise ValueError("draft PR does not match the approved identity and content")
     return url
 
 
@@ -307,7 +324,7 @@ def measured_wall_seconds(root, key, attempt):
 
 
 def run_issue(repo, url, spec, approval, ledger_path, output, model, timeout, index=None, *,
-              retry_generation=None, subagents=0):
+              retry_generation=None, subagents=0, publication_approval=None):
     started = time.monotonic()
     plan = issue_plan(url, spec, subagents)
     if approval is None:
@@ -346,16 +363,24 @@ def run_issue(repo, url, spec, approval, ledger_path, output, model, timeout, in
             record(output / "verified-head.json", {"candidate": candidate})
             if issue_plan(url, spec, subagents) != plan:
                 return {"state": "stale_before_publication", "candidate": candidate}
+            intent, _ = draft_publication(output, plan, candidate)
+            record(output / "publication-intent.json", intent)
+            if publication_approval is None:
+                return {"state": "waiting_for_publication_approval", "candidate": candidate,
+                        "intent": intent, "draft": str(output / "draft.md")}
+            authorized = json.loads(publication_approval.read_bytes())
+            if authorized != {"operator": operator, "intent": intent}:
+                return {"state": "stale_publication_approval", "candidate": candidate, "intent": intent}
             publication_started = time.monotonic()
             try:
-                pr = publish(repo, output, plan, candidate)
+                pr = publish(repo, output, plan, candidate, approved=intent)
             finally:
                 timing["publication_seconds"] = round(time.monotonic() - publication_started, 3)
         result = {"state": "published", "issue": url, "pr": pr, "head": candidate,
                   "base": plan["base"], "approval": key, "generation_attempt": attempt.number,
                   "wall_seconds": measured_wall_seconds(root, key, attempt.number),
                   "dispatch_wall_seconds": timing["wall_seconds"],
-                  "human_approvals": 1, "finished_at": datetime.now(timezone.utc).isoformat()}
+                  "human_approvals": 2, "finished_at": datetime.now(timezone.utc).isoformat()}
         ledger.finish_once("owned_issue", url, key, result)
         record_publication(repo, output, result, index)
         return result
