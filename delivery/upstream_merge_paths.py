@@ -11,6 +11,7 @@ from pathlib import Path
 from subprocess import SubprocessError
 from time import sleep
 
+from .responsiveness import response_history
 from .github import LOOKUP_ERRORS, PR_URL, gh_json
 from .upstream_ci import REPO_AFFILIATION, SERVICE_REVIEWERS, inspect_pr
 from .upstream_cutoff import search
@@ -32,6 +33,7 @@ def received_feedback(repo, number, author):
         bot = (user.get("type") == "Bot" or login.casefold().endswith("[bot]")
                or login.casefold() in SERVICE_REVIEWERS)
         kind = "review" if state else "inline" if "pull_request_review_id" in row else "comment"
+        sent = row.get("submitted_at") or row.get("created_at")
         feedback.append({
             "url": row["html_url"], "kind": kind, "author": login, "association": association,
             "participant": "bot" if bot else "maintainer" if association in REPO_AFFILIATION
@@ -39,6 +41,8 @@ def received_feedback(repo, number, author):
             "state": state, "head": row.get("commit_id"), "body": body,
             "at": row.get("updated_at") or row.get("submitted_at") or row.get("created_at"),
         })
+        if sent and sent != feedback[-1]["at"]:
+            feedback[-1]["sent_at"] = sent
     return sorted(feedback, key=lambda item: (item["at"] or "", item["url"]), reverse=True)
 
 
@@ -183,7 +187,7 @@ def build_report(state, focus, now):
     delta = sorted(feedback_delta, key=lambda row: (row["at"] or "", row["url"]), reverse=True)
     recent = {item["url"]: item for item in previous.get("recent_feedback", previous.get("feedback_delta", []))}
     recent.update((item["url"], item) for item in delta)
-    return {
+    report = {
         "observed_at": now.isoformat(), "targets": len(targets), "queue_observed_at": queue.get("observed_at"),
         "discovery_error": discovery_error, "errors": errors,
         "gate_counts": dict(Counter(gate for row in complete for gate in row["gates"])),
@@ -192,6 +196,9 @@ def build_report(state, focus, now):
         "recent_feedback": sorted(recent.values(), key=lambda row: (row["at"] or "", row["url"]), reverse=True)[:100],
         "pull_requests": complete,
     }
+
+    report["responses"] = response_history(queue, report, previous)
+    return report
 
 
 def main():

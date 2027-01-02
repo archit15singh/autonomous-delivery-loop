@@ -38,3 +38,45 @@ class ResponseTests(TestCase):
         self.assertEqual((result["sampled"], result["response_percent"], result["unanswered"]), (2, 50, 0))
         self.rows[0]["merged_by"] = "contributor"
         self.assertEqual(signals(self.queue, self.paths, {}, {}, author="contributor")["org/r"]["sampled"], 1)
+
+    def test_early_response_survives_late_merge_and_history_eviction(self):
+        from delivery.responsiveness import response_history
+        row, other = self.rows
+        other.update(state="MERGED", merged_at="2026-12-27T01:00:00Z", merged_by="owner", merge_commit="b"*40)
+        review = dict(pr=row["url"], participant="maintainer", url=row["url"]+"#review",
+                      at="2026-12-28T08:33:00Z")
+        self.paths["recent_feedback"] = [review]
+        row.update(state="MERGED", merged_at="2026-12-29T06:03:00Z", merged_by="owner", merge_commit="a"*40)
+        def result():
+            return signals(self.queue, self.paths, {}, {}, author="author")["org/r"]
+        self.assertEqual((result()["sampled"], result()["response_percent"]), (2, 100))
+        self.paths["responses"] = response_history(self.queue, self.paths)
+        self.paths["recent_feedback"] = []
+        self.paths["pull_requests"] = []
+        self.assertEqual(result()["sampled"], 2)
+        self.paths["responses"] = {}
+        self.assertEqual((result()["sampled"], result()["unknown"]), (1, 1))
+
+    def test_complete_window_and_original_time(self):
+        from delivery.responsiveness import response_history
+        path = self.paths["pull_requests"][0]
+        path["feedback"] = [dict(participant="maintainer", at=self.now,
+                                 sent_at="2026-12-29T01:00:00Z", url=path["url"]+"#comment")]
+        self.paths["responses"] = response_history(self.queue, self.paths)
+        for row in self.rows:
+            row.update(state="MERGED", merged_at=self.now, merged_by="owner", merge_commit="a"*40)
+        self.paths["pull_requests"] = []
+        facts = signals(self.queue, self.paths, {}, {}, author="author")["org/r"]
+        self.assertEqual((facts["sampled"], facts["response_percent"]), (2, 50))
+
+    def test_partial_first_refresh_preserves_verified_legacy_response(self):
+        from delivery.responsiveness import response_history
+        row = self.rows[0]
+        row["state"] = "MERGED"
+        review = dict(pr=row["url"], url=row["url"]+"#review", participant="maintainer",
+                      at="2026-12-28T08:33:00Z")
+        legacy = dict(self.paths, recent_feedback=[review])
+        partial = dict(self.paths, errors=["unavailable"])
+        partial["responses"] = response_history(self.queue, partial, legacy)
+        recovered = response_history(self.queue, self.paths, partial)
+        self.assertEqual(recovered[row["url"]], dict(first=review["at"], source=review["url"]))
