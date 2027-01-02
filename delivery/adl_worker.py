@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 import os
 
+from .contribution_policy import entry, restriction
 from .campaign import active, lock, owner_guard
 from .codex_usage import summarize
 from .local_codex import require_success, run_codex
@@ -63,8 +64,8 @@ def target(state, args):
         raise ValueError("Staged worker evidence changed")
     if args.item in brief["decisions"] or brief["items"][args.item].get("held"):
         raise ValueError("Personal decision or hold blocks this item")
-    coverage = data.get("coverage", {}).get(item["repository"], {})
-    if (coverage.get("publication_gate") or "workflow_approval" in brief["items"][args.item].get("gates", [])
+    coverage = entry(data.get("coverage", {}), item["repository"])
+    if (restriction(coverage, "code") or "workflow_approval" in brief["items"][args.item].get("gates", [])
             or coverage.get("next_owner", "ADL") != "ADL"):
         raise ValueError("Resolve the publication gate before patching")
     primary = args.primary.casefold()

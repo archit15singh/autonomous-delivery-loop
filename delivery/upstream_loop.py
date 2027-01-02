@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 from urllib.parse import quote
 
+from .contribution_policy import SUBMISSION, restriction
 from . import upstream_realm_jobs
 from .contributor_check import inspect_commits
 from .github import PR_URL, gh_json
@@ -132,7 +133,29 @@ def route(item, policy, done, batches):
                     candidate=candidate, proof=proof, **options)
 
 
+def contribution_gate(coverage, action):
+    kind = action["action"]
+    if kind not in {"repair", "publish", "outreach"}:
+        return None
+    if kind == "repair":
+        actions = ("code",)
+    elif kind == "outreach":
+        actions = ("comments", "disclosure")
+    elif action.get("head") and action["recipe"]["publish"].get("adapter") == "github_branch":
+        actions = ("code", "certification", "disclosure")
+        if posts_realm_evidence(action):
+            actions += ("comments",)
+    else:
+        actions = SUBMISSION
+    return restriction(coverage.get(action["repository"].casefold(), {}), *actions)
+
+
+def project_rules(state):
+    return {name.casefold(): row for name, row in read(state / "coverage.json", {}).items()}
+
+
 def plan(state, policy, report, history):
+    coverage = project_rules(state)
     holds = hold_keys(read(state / "engagement-holds.json", []))
     holds.add(STANDING_PR_HOLD)
     batches = {batch["pull_requests"][0]: batch for batch in policy.get("approved_outreach", [])}
@@ -158,6 +181,8 @@ def plan(state, policy, report, history):
                 needed.add("post_realm_evidence")
             if not needed.issubset(policy.get("authorized_writes", [])):
                 result.update(owner="operator", reason="This remote operation needs policy authorization.")
+        if result["owner"] == "loop" and (gate := contribution_gate(coverage, result)):
+            result.update(owner="operator", reason=gate)
         results.append(result)
     rank = {"merge": 0, "publish": 1, "analyze_ci": 2, "verify_candidate": 3,
             "outreach": 4, "verify": 5, "repair": 6, "qualify": 7}
@@ -326,6 +351,10 @@ def publish_branch(action, *, before_write=None):
 
 def execute(state, action, policy):
     kind = action["action"]
+    if posts_realm_evidence(action) and "post_realm_evidence" not in policy.get("authorized_writes", []):
+        raise ValueError("Posting evidence on an existing PR requires policy authorization")
+    if kind in {"repair", "publish", "outreach"} and (gate := contribution_gate(project_rules(state), action)):
+        raise ValueError(gate)
     if action.get("issue") and kind in {"qualify", "verify", "repair", "verify_candidate", "publish"}:
         coverage = issue_coverage(action["issue"])
         if coverage["route"] != "eligible":
@@ -362,9 +391,6 @@ def execute(state, action, policy):
         return {"outcome": "merged", "evidence": result["mergeCommit"]["oid"]}
 
     if kind == "publish" and action["recipe"]["publish"].get("adapter") == "github_branch":
-        if (posts_realm_evidence(action)
-                and "post_realm_evidence" not in policy.get("authorized_writes", [])):
-            raise ValueError("Posting evidence on an existing PR requires policy authorization")
         return publish_branch(action)
     if action["recipe"][kind].get("adapter") == "test_realm":
         return upstream_realm_jobs.run(state, action)

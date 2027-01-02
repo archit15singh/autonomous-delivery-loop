@@ -50,7 +50,7 @@ def load(state):
     if (state / CONFIG).exists():
         data["learning"] = read(state / "merged-learning.json", {})
         data["portfolio"] = read(state / CONFIG, {})
-        data["coverage"] = read(state / "coverage.json", {})
+    data["coverage"] = read(state / "coverage.json", {})
     auth = state / "authorization.md"
     data["authorization"] = auth.read_text().strip() if auth.exists() else None
     data["receipts"] = read(state / RECEIPT_FILE, {})

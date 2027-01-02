@@ -61,3 +61,11 @@ class ReviewerDiscoveryTests(unittest.TestCase):
         self.assertEqual((history.call_count, discover.call_count), (2, 3))
         self.assertEqual(refreshed[pending[0]["url"]]["observed_at"], 100)
         self.assertEqual(refreshed[pending[1]["url"]]["observed_at"], 300)
+
+    def test_human_only_comments_override_contact_preference(self):
+        from delivery.upstream_reviewers import GATES, contact_allowed
+        note = dict(source="https://example.org/rules", checked_at="2027-01-01",
+                    requirements={"comments": "human_required"})
+        row = dict(contribution_policy=note, ci_requests="welcome", ci_guidance="https://example.org/ci")
+        for gate in GATES:
+            self.assertFalse(contact_allowed({"org/repo": row}, "https://github.com/org/repo/pull/1", gate, "a"))

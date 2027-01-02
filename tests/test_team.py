@@ -162,3 +162,8 @@ class TeamTests(TestCase):
         self.assertEqual(skipped, {"reviewed_lead": 6})
         self.assertIn("new issue", wake(self.brief, skipped))
         self.assertIn("Refresh intake", wake(self.brief, skipped, True))
+
+    def test_updated_code_policy_excludes_staged_implementation(self):
+        self.data["coverage"]["org/a"]["contribution_policy"] = dict(
+            source="https://example.org/rules", checked_at="2027-01-01", requirements={"code": "prohibited"})
+        self.assertNotIn("org/a", [row["repo"] for row in self.next_tasks()])

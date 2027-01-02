@@ -182,6 +182,28 @@ class PortfolioTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             progress(self.focus, self.config, audit)
 
+    def test_policy_is_scoped_and_never_overrides_holds(self):
+        from delivery.contribution_policy import restriction
+        row = self.ledger["org/r1"]
+        rules = {"code": "allowed", "pr_description": "human_required"}
+        row["contribution_policy"] = dict(source="https://example.org/rules",
+                                           checked_at="2027-01-01", requirements=rules)
+        self.assertFalse(self.queues()["autonomous"])
+        self.assertIsNone(restriction(row, "code"))
+        self.assertIn("pr_description", self.queues()["human_review"][0]["reason"])
+        rules.update(pr_description="no_rule", comments="prohibited")
+        self.assertTrue(self.queues()["autonomous"])
+        self.assertFalse(self.queues("org/r1")["autonomous"])
+        for field in ("certification", "disclosure", "code"):
+            rules[field] = "required"
+            self.assertFalse(self.queues()["autonomous"])
+            del rules[field]
+        row["publication_gate"] = "existing hold"
+        self.assertEqual(restriction(row, "code"), "existing hold")
+        del row["publication_gate"]
+        del row["contribution_policy"]["source"]
+        self.assertFalse(self.queues()["autonomous"])
+
 
 class StrategyTests(unittest.TestCase):
     def test_pressure_repeat_depth_and_hold(self):

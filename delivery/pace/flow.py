@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from delivery.contribution_policy import entry, restriction
 from delivery.adl_worker import target
 from delivery.campaign import active, owner_guard
 from delivery.intake_activity import covered, fresh_sample, lead
@@ -75,9 +76,9 @@ def shortlist(data, brief, activity=None, *, skipped=None):
     result = []
     for row in rows:
         repo = row["repo"]
-        coverage = data.get("coverage", {}).get(repo, {})
+        coverage = entry(data.get("coverage", {}), repo)
         profile = data.get("portfolio", {}).get("repositories", {}).get(repo, {})
-        if coverage.get("publication_gate"):
+        if restriction(coverage, "code"):
             skipped["publication_gate"] += 1
             continue
         if coverage.get("next_owner") != "ADL":

@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 
+from .contribution_policy import SUBMISSION, restriction
 from .responsiveness import signals
 from .upstream_holds import hold_keys
 from .work_intake import ISSUE_URL
@@ -74,8 +75,8 @@ def rank(focus, ledger, holds, portfolio, evidence=None):
         reason = profile["reason"]
         if {repo.casefold(), repo.split("/")[0].casefold()} & holds:
             lane, reason = "watchlist", "Engagement hold"
-        elif lane != "watchlist" and row.get("publication_gate"):
-            lane, reason = "human_review", row["publication_gate"]
+        elif lane != "watchlist" and (gate := restriction(row, *SUBMISSION)):
+            lane, reason = "human_review", gate
         elif lane == "discovery" and row.get("next_owner") != "ADL":
             lane, reason = "watchlist", row.get("next_action") or "Await owner"
         facts = evidence.get(repo.casefold(), {})

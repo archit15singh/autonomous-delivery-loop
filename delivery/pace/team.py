@@ -3,6 +3,7 @@ from collections import Counter
 import json
 import re
 
+from delivery.contribution_policy import entry, restriction
 from delivery.intake_activity import covered, out_of_scope, partition
 from delivery.portfolio import intake
 from delivery.upstream_brief import version
@@ -53,6 +54,9 @@ def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=(), *, s
             skipped["already_screened"] += 1
             continue
         role = "implementation" if row["state"] in {"qualified", "implementation"} else "follow-up"
+        if role == "implementation" and restriction(entry(data["coverage"], row["repo"]), "code"):
+            skipped["publication_gate"] += 1
+            continue
         assignments.append(dict(role=role, **row))
         used.add(repo)
         if len(assignments) == slots:
