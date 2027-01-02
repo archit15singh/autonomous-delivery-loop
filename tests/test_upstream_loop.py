@@ -6,11 +6,19 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from delivery.upstream_loop import cycle, execute, inspect, plan, publish_branch, run_recipe
+from delivery.upstream_loop import cycle, execute, inspect, plan, publish_branch, route, run_recipe
 from delivery.upstream_next import pr_evidence, project, read, write
 
 
 class AutonomousLoopTests(unittest.TestCase):
+    def test_terminal_proposals_stay_monitored_with_legacy_owners(self):
+        for state in ("published", "dropped"):
+            item = {"id": "proposal:test", "kind": "proposal", "repository": "example/repo",
+                    "state": state, "owner": "contributor", "next": "Archive"}
+            action = route(item, {}, {}, {})
+            self.assertEqual((action["owner"], action["action"]), ("monitor", "monitor"))
+
+
     @patch("delivery.upstream_loop.run_recipe")
     @patch("delivery.upstream_loop.issue_coverage")
     def test_linked_issue_is_rechecked_before_publication(self, coverage, recipe):

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .github import PR_URL, gh_json
 from .upstream_ci import inspect_pr
-from .upstream_holds import STANDING_PR_HOLD, hold_keys
+from .upstream_holds import hold_keys
 from .upstream_next import read, write
 from .upstream_reviewers import GATES, contact_allowed, gate, pages, pr_discussion, review_requested
 
@@ -81,7 +81,6 @@ def send(state, batch):
     with (state / ".reviewer-tag.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         holds = hold_keys(read(state / "engagement-holds.json", []))
-        holds.add(STANDING_PR_HOLD)
         receipts = read(path, [])
         now = datetime.now(timezone.utc)
         validate_batch(batch, holds, receipts, now)

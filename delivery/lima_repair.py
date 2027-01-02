@@ -1,7 +1,5 @@
 """Run one local Codex repair on verified product failure and replay the result."""
 import json
-from pathlib import Path
-import subprocess
 
 from .revisions import check_candidate
 from .factory_definition import running_definition

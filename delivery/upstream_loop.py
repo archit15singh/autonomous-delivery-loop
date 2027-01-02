@@ -16,7 +16,7 @@ from .github import PR_URL, gh_json
 from .revisions import FULL_REVISION
 from .upstream_actions import digest
 from .upstream_ci import ci_failures, inspect_pr
-from .upstream_holds import STANDING_PR_HOLD, hold_keys
+from .upstream_holds import hold_keys
 from .upstream_next import pr_evidence, pr_signal, read, write
 from .upstream_outreach import send
 from .upstream_receipts import RECEIPT_FILE, WRITE_STAGES, ReceiptHistory
@@ -66,8 +66,8 @@ def route(item, policy, done, batches):
         return decision(item, "monitor", owner="monitor", reason=item["next"])
     if item["owner"] == "blocked" or (item["owner"] == "user" and item["kind"] == "pull_request"):
         return decision(item, "monitor", owner=item["owner"], reason=item["next"])
-    if item["kind"] == "proposal" and item["owner"] == "monitor":
-        return decision(item, "monitor", owner=item["owner"], reason=item["next"])
+    if item["kind"] == "proposal" and (item["owner"] == "monitor" or item.get("state") in {"published", "dropped"}):
+        return decision(item, "monitor", owner="monitor", reason=item["next"])
 
     if signal in {"await_maintainer_review", "await_approval"}:
         batch = batches.get(subject)
@@ -86,8 +86,6 @@ def route(item, policy, done, batches):
         return decision(item, "analyze_ci", reason="Collect failed check evidence for the exact head.")
     if ci_failed and done["analyze_ci"]["outcome"] == "external_gate":
         return decision(item, "monitor", owner="user", reason=done["analyze_ci"]["reason"])
-    if item["kind"] == "proposal" and item.get("state") in {"published", "dropped"}:
-        return decision(item, "monitor", owner="monitor", reason=item["next"])
     for outcome in done.values():
         if "issue_coverage" in outcome:
             owner = "operator" if outcome["issue_coverage"]["route"] == "wait" else "monitor"
@@ -157,7 +155,6 @@ def project_rules(state):
 def plan(state, policy, report, history):
     coverage = project_rules(state)
     holds = hold_keys(read(state / "engagement-holds.json", []))
-    holds.add(STANDING_PR_HOLD)
     batches = {batch["pull_requests"][0]: batch for batch in policy.get("approved_outreach", [])}
     receipts = ReceiptHistory(history)
     results = []

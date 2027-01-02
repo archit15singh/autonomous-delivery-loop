@@ -90,6 +90,7 @@ def run():
                             "observed",
                             "credits_by_role_est",
                             "usage_gaps",
+                            "unpriced_models",
                             "pr_metrics",
                             "verified_repairs",
                             "pass_seconds",

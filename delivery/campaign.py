@@ -175,6 +175,16 @@ def view(state, control):
     return result
 
 
+def waiting_for_change(data, report, control):
+    # The observer publishes the board before review paths and health.
+    # Do not wake on that temporary mismatch. The timer bounds a stalled scan.
+    health = data["queue-scan-health"] or {}
+    if (health.get("phase") == "complete" and health.get("at")
+            and datetime.fromisoformat(health["at"]) < datetime.fromisoformat(report["observed_at"])):
+        return True
+    return signal(report) == control["signal"]
+
+
 def transition(state, args):
     cmd = args.command
     with lock(state / ".campaign.lock"):
@@ -203,13 +213,7 @@ def transition(state, args):
                     if status != "waiting" or args.ticket != control["ticket"]:
                         raise ValueError("Wake cancelled or superseded")
                     if now < min(cutoff, datetime.fromisoformat(control["until"])):
-                        # The observer publishes the board before review paths and health.
-                        # Do not wake on that temporary mismatch. The timer bounds a stalled scan.
-                        health = data["queue-scan-health"] or {}
-                        if (health.get("phase") == "complete" and health.get("at")
-                                and datetime.fromisoformat(health["at"]) < datetime.fromisoformat(report["observed_at"])):
-                            return control, {}
-                        if signal(report) == control["signal"]:
+                        if waiting_for_change(data, report, control):
                             return control, {}
                 elif status not in ("paused", "blocked", "waiting") or (cmd == "start" and not control.get("configured")):
                     raise ValueError("Start cannot override a pause. Check status before explicit resume.")

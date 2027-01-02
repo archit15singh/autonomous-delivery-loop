@@ -139,7 +139,7 @@ else
 fi
 "$python" -m delivery upstream-queue "$@" --board "$board" --roster "$roster" \
     --priorities "$state/ranked-targets-20261122.tsv" --learning "$state/merged-learning.json" \
-    --holds "$state/engagement-holds.json" --hold-pr https://github.com/nektos/act/pull/6265 \
+    --holds "$state/engagement-holds.json" \
     --output "$state/queue.json" >/dev/null
 "$python" -m delivery.upstream_next "$state" refresh >/dev/null
 mv "$board" "$state/queue-live-board.json"

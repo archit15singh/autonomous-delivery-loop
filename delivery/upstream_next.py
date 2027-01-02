@@ -7,9 +7,10 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
-from tempfile import NamedTemporaryFile
 
 from .github import PR_URL
+from .run_state import record as write
+from .upstream_holds import hold_keys
 from .upstream_receipts import RECEIPT_FILE, published_urls
 from .work_intake import ISSUE_URL, issue_coverage
 
@@ -44,13 +45,6 @@ PR_ACTIONS = {
 
 def read(path, default):
     return json.loads(path.read_text()) if path.exists() else default
-
-
-def write(path, data):
-    with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
-        json.dump(data, tmp, indent=2)
-        tmp.write("\n")
-    Path(tmp.name).replace(path)
 
 
 def pr_signal(row):
@@ -319,9 +313,7 @@ def main():
                 deferrals.pop(args.id, None)
                 with mutation(state):
                     write(path, deferrals)
-            holds = {str(item.get("repository") or item.get("organization")).casefold()
-                     for item in read(state / "engagement-holds.json", [])
-                     if item["state"] == "do_not_engage"}
+            holds = hold_keys(read(state / "engagement-holds.json", []))
             report = project(board, proposals, read(output, {}), now, holds, deferrals, managed=managed)
             if args.command == "next":
                 print(json.dumps(select_next(report, allow_publish=args.allow_publish)))

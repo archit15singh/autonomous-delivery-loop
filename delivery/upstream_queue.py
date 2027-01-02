@@ -4,11 +4,10 @@ import csv
 from datetime import datetime, timezone
 import json
 from math import log10
-from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 from .github import PR_URL, gh_json
 from .upstream_holds import hold_keys
+from .run_state import record
 
 
 def repository_reputation(roster):
@@ -131,10 +130,6 @@ def refresh_queue(args):
     if report["changes"]:
         history = args.output.parent / "queue-history"
         history.mkdir(parents=True, exist_ok=True)
-        (history / (report["observed_at"].replace(":", "") + ".json")).write_text(
-            json.dumps(report, indent=2) + "\n")
-    with NamedTemporaryFile(mode="w", dir=args.output.parent, delete=False) as file:
-        json.dump(report, file, indent=2)
-        file.write("\n")
-    Path(file.name).replace(args.output)
+        record(history / (report["observed_at"].replace(":", "") + ".json"), report)
+    record(args.output, report)
     return report

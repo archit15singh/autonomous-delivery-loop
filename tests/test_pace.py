@@ -167,6 +167,27 @@ class Tests(unittest.TestCase):
         self.assertEqual(result["estimated_credits_per_verified_repair"], 0.1)
         self.assertEqual(result["pr_metrics"]["merged_24h"], 1)
 
+        owner = self.p / "a"
+        events = [json.loads(line) for line in owner.read_text().splitlines()]
+        owner.write_text("\n".join(map(json.dumps, events)))
+        self.assertEqual(measure(self.p, index)["standard_credits_est"], 0.1)
+
+        with owner.open("a") as stream:
+            stream.write('\n{"type":"turn_context",')
+        partial = measure(self.p, index)
+        self.assertEqual(partial["usage_gaps"], ["a"])
+        self.assertIsNone(partial["estimated_savings_pct"])
+
+        events[0]["payload"]["model"] = "unpriced"
+        owner.write_text("\n".join(json.dumps(e, separators=(",", ":")) for e in events))
+        unknown = measure(self.p, index)
+        self.assertEqual(unknown["tokens_input_cached_output"]["unpriced"], [1000, 0, 0])
+        self.assertIsNone(unknown["standard_credits_est"])
+        self.assertIsNone(unknown["credits_by_role_est"]["owner"])
+        self.assertEqual(unknown["credits_by_role_est"]["supervision"], 0.05)
+        self.assertIsNone(unknown["estimated_credits_per_verified_repair"])
+        self.assertIn("unpriced", unknown["unpriced_models"])
+
     def test_same_batch_receipts_and_cross_window(self):
         batch.submit(self.p, self.rows)
         for i, path in enumerate(sorted(self.p.glob("*.ready"))):

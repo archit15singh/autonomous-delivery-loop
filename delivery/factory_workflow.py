@@ -8,7 +8,6 @@ from .process import logged_command
 from .revisions import FULL_REVISION, git
 from .factory_evidence import classify_check
 from .run_state import file_digest, lock, record
-from .work_intake import check_issue, intake, review_handoff
 
 
 def inside(root, filename):

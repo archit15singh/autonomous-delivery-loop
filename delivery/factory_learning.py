@@ -3,9 +3,9 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 from statistics import median
 
-from .run_index import assess_process, entries, index_spool, indexed_runs, run_record
-
+from .run_index import entries
 from .replay_evidence import readiness_verified
+
 
 def mine(directory, *, minimum=2):
     """A cluster produces a proposal brief. Review and independent replay govern adoption."""

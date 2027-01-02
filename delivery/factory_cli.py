@@ -192,6 +192,63 @@ def benchmark_manifest(repo, frozen):
     return manifest
 
 
+def run_benchmark(args):
+    manifest = benchmark_manifest(args.repo, args.frozen)
+    if not args.trials:
+        if args.cost_routing:
+            raise ValueError("cost routing requires trial receipts")
+        return manifest, 0
+    if not args.frozen:
+        raise ValueError("rating trials requires a pinned benchmark manifest")
+    ids = {case["id"] for case in manifest["cases"]}
+    if args.case:
+        if not set(args.case) <= ids:
+            raise ValueError("selected trial case is outside the frozen manifest")
+        ids = set(args.case)
+    if args.cost_routing:
+        return benchmark.cost_route(sorted(ids), read(args.trials)), 0
+    result = benchmark.promotion(sorted(ids), read(args.trials))
+    return result, int(not result["promote"])
+
+
+def run_trust_report(args):
+    snapshots = read(args.ci)
+    facts = read(args.facts) if args.facts else []
+    dependencies = read(args.dependencies) if args.dependencies else []
+    if args.refresh:
+        snapshots = inspect_prs([row["url"] for row in snapshots], review=True)
+        dependency_urls = [fact["evidence"] for fact in facts if fact["kind"] == "upstream_ci_dependency"]
+        if dependency_urls:
+            dependencies = inspect_prs(dependency_urls, review=True)
+    if args.runs:
+        attach_local_replay(snapshots, run_index.indexed_runs(args.runs), include_closed=True)
+    result = contribution_trust.report(snapshots, facts, as_of=args.as_of, idle_days=args.idle_days,
+                                       maintenance_days=args.maintenance_days,
+                                       evidence_root=args.facts.parent if args.facts else None,
+                                       dependencies=dependencies, reconcile=args.refresh or args.reconcile)
+    if args.refresh and not args.draft:
+        result["observations"] = {"contributions": snapshots, "dependencies": dependencies}
+    return (contribution_trust.draft(result, args.draft) if args.draft else result), 0
+
+
+def run_replay_change(args):
+    baseline, contract = args.baseline, args.contract
+    if args.frozen:
+        if baseline or contract or not args.case:
+            raise ValueError("choose a frozen case or explicit baseline and contract")
+        manifest = benchmark_manifest(args.repo, args.frozen)
+        selected = next((item for item in manifest["factory_replays"] if item["id"] == args.case), None)
+        if selected is None:
+            raise ValueError("factory replay case is not frozen")
+        baseline, contract = selected["baseline"], args.repo / selected["contract"]
+    elif not baseline or not contract or args.case:
+        raise ValueError("explicit replay needs a baseline and contract")
+    result = replay_change(args.repo, baseline, args.candidate, contract, args.logs)
+    if args.frozen:
+        result["frozen_case"] = args.case
+    return result, int(not result["passed"])
+
+
 def dispatch(args):
     if args.operation == "canary-observe":
         return canary.dispatch(args)
@@ -220,38 +277,9 @@ def dispatch(args):
             result["events"].extend(revert_events(args.repo, *args.reverts))
         return result, 0
     if op == "replay-change":
-        baseline, contract = args.baseline, args.contract
-        if args.frozen:
-            if baseline or contract or not args.case:
-                raise ValueError("choose a frozen case or explicit baseline and contract")
-            manifest = benchmark_manifest(args.repo, args.frozen)
-            selected = next((item for item in manifest["factory_replays"] if item["id"] == args.case), None)
-            if selected is None:
-                raise ValueError("factory replay case is not frozen")
-            baseline, contract = selected["baseline"], args.repo / selected["contract"]
-        elif not baseline or not contract or args.case:
-            raise ValueError("explicit replay needs a baseline and contract")
-        result = replay_change(args.repo, baseline, args.candidate, contract, args.logs)
-        if args.frozen:
-            result["frozen_case"] = args.case
-        return result, int(not result["passed"])
+        return run_replay_change(args)
     if op == "benchmark":
-        manifest = benchmark_manifest(args.repo, args.frozen)
-        if not args.trials:
-            if args.cost_routing:
-                raise ValueError("cost routing requires trial receipts")
-            return manifest, 0
-        if not args.frozen:
-            raise ValueError("rating trials requires a pinned benchmark manifest")
-        ids = {case["id"] for case in manifest["cases"]}
-        if args.case:
-            if not set(args.case) <= ids:
-                raise ValueError("selected trial case is outside the frozen manifest")
-            ids = set(args.case)
-        if args.cost_routing:
-            return benchmark.cost_route(sorted(ids), read(args.trials)), 0
-        result = benchmark.promotion(sorted(ids), read(args.trials))
-        return result, int(not result["promote"])
+        return run_benchmark(args)
     if op == "classify":
         return evidence.compare_failures(read(args.head), read(args.base)), 0
     if op == "resume":
@@ -272,23 +300,7 @@ def dispatch(args):
         report["scorecard"] = factory_score.score(records)
         return report, 0
     if op == "trust-report":
-        snapshots = read(args.ci)
-        facts = read(args.facts) if args.facts else []
-        dependencies = read(args.dependencies) if args.dependencies else []
-        if args.refresh:
-            snapshots = inspect_prs([row["url"] for row in snapshots], review=True)
-            dependency_urls = [fact["evidence"] for fact in facts if fact["kind"] == "upstream_ci_dependency"]
-            if dependency_urls:
-                dependencies = inspect_prs(dependency_urls, review=True)
-        if args.runs:
-            attach_local_replay(snapshots, run_index.indexed_runs(args.runs), include_closed=True)
-        result = contribution_trust.report(snapshots, facts, as_of=args.as_of, idle_days=args.idle_days,
-                                           maintenance_days=args.maintenance_days,
-                                           evidence_root=args.facts.parent if args.facts else None,
-                                           dependencies=dependencies, reconcile=args.refresh or args.reconcile)
-        if args.refresh and not args.draft:
-            result["observations"] = {"contributions": snapshots, "dependencies": dependencies}
-        return (contribution_trust.draft(result, args.draft) if args.draft else result), 0
+        return run_trust_report(args)
     if op == "record-run":
         return run_index.run_record(args.spec, args.runs), 0
     if op == "assess-process":
