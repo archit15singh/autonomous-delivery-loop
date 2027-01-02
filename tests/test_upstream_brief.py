@@ -402,6 +402,16 @@ class BriefTests(unittest.TestCase):
         self.note("intake", "--cleanup", "No builds", "--result", "Prior day complete")
         self.assertIn("intake", self.cli("brief")["options"])
 
+    def test_pending_outreach_blocks_choices_until_confirmed(self):
+        receipt = {"state": "pending_confirmation", "batch": {"pull_requests": [PR]}}
+        path = self.state / "outreach-receipts.json"
+        write(path, [receipt])
+        brief = build(load(self.state), self.now)
+        self.assertEqual(brief["unfinished"], [{"id": PR, "action": "outreach"}])
+        self.assertFalse(brief["options"])
+        write(path, [{**receipt, "state": "posted"}])
+        self.assertIn(PR, build(load(self.state), self.now)["options"])
+
     def test_deferral_interruption_and_partial_scan(self):
         data = load(self.state)
         data["next-step-deferrals"][PR] = dict(head="a", signal="investigate_failure", evidence="External")

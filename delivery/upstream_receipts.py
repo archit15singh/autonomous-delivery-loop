@@ -8,6 +8,11 @@ WRITE_STAGES = frozenset({"publish", "outreach", "merge"})
 EVIDENCE_FIELDS = ("id", "head", "base", "evidence", "signal")
 
 
+def unfinished_attempt(receipt):
+    result = receipt.get("result")
+    return not result or result.get("outcome") in {"interrupted", "uncertain"}
+
+
 def evidence_key(action):
     return tuple(action.get(field) for field in EVIDENCE_FIELDS)
 
@@ -25,7 +30,7 @@ class ReceiptHistory:
             action = decision["action"]
             outcomes = self._outcomes.setdefault(evidence_key(decision), {})
             result = receipt.get("result")
-            if action in WRITE_STAGES and not result:
+            if action in WRITE_STAGES and unfinished_attempt(receipt):
                 self._unresolved_writes.add(decision["id"])
             elif not result or result.get("outcome") == "interrupted":
                 self._interrupted[(evidence_key(decision), action)] = (result or {}).get("reason")

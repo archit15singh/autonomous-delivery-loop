@@ -115,8 +115,11 @@ checkout before taking action. Never select the newest directory by guesswork.
 1. Follow the [default pace procedure](../prompts/pace.md) from preflight
    through shutdown. Read `status` and the current authorization. Use the returned `state` path
    as `$state`. Reconcile the previous owner, job handles and receipts. If
-   another agent is running, report its status. For a stopped session still
-   marked running, follow the pause procedure first and confirm shutdown.
+   outreach is pending confirmation in `outreach-receipts.json`, check the
+   original thread for the recorded batch. Do not resend. Record a confirmed
+   post with its comment URL and state `posted`. Leave unresolved attempts
+   pending for supervision. If another agent is running, report its status.
+   For a stopped session still marked running, follow the pause procedure first and confirm shutdown.
 2. Run `python3 -B -m delivery.campaign start --owner "$label"` for first
    activation or use `resume --owner "$label"` on explicit resumption.
    Set `label` to a recognizable host session or job reference. Continue only

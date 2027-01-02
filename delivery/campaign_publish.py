@@ -13,7 +13,7 @@ from .upstream_actions import digest
 from .upstream_brief import build, load
 from .upstream_loop import inspect, plan, publish_branch
 from .upstream_next import project, read, write
-from .upstream_receipts import RECEIPT_FILE
+from .upstream_receipts import RECEIPT_FILE, unfinished_attempt
 
 
 def preview(state):
@@ -91,7 +91,7 @@ def reconcile(state, url):
         path = state / RECEIPT_FILE
         history = read(path, {})
         with owner_guard(state, reconcile=True):
-            pending = [r for r in history.values() if not r.get("result")
+            pending = [r for r in history.values() if unfinished_attempt(r)
                        and r["decision"]["action"] == "publish" and r["decision"]["id"] == url]
             if len(pending) != 1 or not PR_URL.fullmatch(url):
                 raise ValueError("Expected one unresolved publication for this PR")

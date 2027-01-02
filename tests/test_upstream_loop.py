@@ -192,12 +192,16 @@ class AutonomousLoopTests(unittest.TestCase):
             changed = {"items": [{**item, "head": "b" * 40, "evidence": "approved again"},
                                  {**item, "id": f"https://github.com/{repo}/pull/2"}]}
 
-            runnable, blocked = plan(state, policy, changed, history)
-            self.assertEqual((runnable["id"], runnable["action"], runnable["owner"]),
-                             (changed["items"][1]["id"], "merge", "loop"))
-            self.assertEqual((blocked["id"], blocked["action"], blocked["owner"]),
-                             (url, "merge", "operator"))
-            self.assertEqual(blocked["reason"], "Reconcile the previous write attempt with GitHub.")
+            for outcome in (None, "interrupted", "uncertain"):
+                with self.subTest(outcome=outcome):
+                    if outcome:
+                        history[initial["key"]]["result"] = {"outcome": outcome}
+                    runnable, blocked = plan(state, policy, changed, history)
+                    self.assertEqual((runnable["id"], runnable["action"], runnable["owner"]),
+                                     (changed["items"][1]["id"], "merge", "loop"))
+                    self.assertEqual((blocked["id"], blocked["action"], blocked["owner"]),
+                                     (url, "merge", "operator"))
+                    self.assertEqual(blocked["reason"], "Reconcile the previous write attempt with GitHub.")
 
     @patch("delivery.upstream_loop.subprocess.run")
     @patch("delivery.upstream_loop.gh_json")
