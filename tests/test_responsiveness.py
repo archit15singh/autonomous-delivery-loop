@@ -68,3 +68,15 @@ class ResponseTests(TestCase):
         self.paths["pull_requests"] = []
         facts = signals(self.queue, self.paths, {}, {}, author="author")["org/r"]
         self.assertEqual((facts["sampled"], facts["response_percent"]), (2, 50))
+
+    def test_partial_first_refresh_preserves_verified_legacy_response(self):
+        from delivery.responsiveness import response_history
+        row = self.rows[0]
+        row["state"] = "MERGED"
+        review = dict(pr=row["url"], url=row["url"]+"#review", participant="maintainer",
+                      at="2026-12-28T08:33:00Z")
+        legacy = dict(self.paths, recent_feedback=[review])
+        partial = dict(self.paths, errors=["unavailable"])
+        partial["responses"] = response_history(self.queue, partial, legacy)
+        recovered = response_history(self.queue, self.paths, partial)
+        self.assertEqual(recovered[row["url"]], dict(first=review["at"], source=review["url"]))

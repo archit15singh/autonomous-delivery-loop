@@ -8,9 +8,6 @@ def response_history(queue, paths, previous=None):
     previous = paths if previous is None else previous
     tracked = {r["url"]: r for r in queue.get("pull_requests", [])}
     history = {url: dict(entry) for url, entry in previous.get("responses", {}).items() if url in tracked}
-    if (paths.get("queue_observed_at") != queue.get("observed_at")
-            or paths.get("errors") or paths.get("discovery_error")):
-        return history
 
     def observe(url, item):
         at = item.get("sent_at") or item.get("at")
@@ -21,9 +18,14 @@ def response_history(queue, paths, previous=None):
             entry.update(first=at, source=item.get("url"))
 
     # Legacy reports can establish a positive, never absence from a bounded list.
-    if "responses" not in previous and not previous.get("errors") and not previous.get("discovery_error"):
+    if ("responses" not in previous and not previous.get("errors") and not previous.get("discovery_error")
+            and (previous is not paths or paths.get("queue_observed_at") == queue.get("observed_at"))):
         for item in previous.get("recent_feedback", []):
             observe(item.get("pr"), item)
+    if (paths.get("queue_observed_at") != queue.get("observed_at")
+            or paths.get("errors") or paths.get("discovery_error")):
+        return history
+
     for path in paths.get("pull_requests", []):
         url = path["url"]
         row = tracked.get(url)
