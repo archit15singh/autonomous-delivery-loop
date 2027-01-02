@@ -102,6 +102,30 @@ class TeamTests(TestCase):
         second = call("--done", first["assignments"][0]["evidence"])
         self.assertEqual(first["standby"], second["assignments"])
         self.assertEqual(second, call())
+        snapshot["pages"] = {"org/a": "cursor"}
+        (jobs.parent / "leads.json").write_text(json.dumps(snapshot))
+        self.assertFalse(call()["older"])
+        keys = [version([r["issue"], r["updated"]]) for rows in self.backlog.values() for r in rows]
+        exhausted = call(*(arg for key in keys for arg in ("--done", key)))
+        self.assertEqual(exhausted["older"], ["org/a"])
+        self.assertIn("--older", exhausted["next_wake"])
+        self.assertFalse(call("--busy", "org/a")["older"])
+        self.brief["last"] = dict(choice="intake", result=None)
+        self.assertFalse(call()["older"])
+        self.assertIn("Resume", call()["next_wake"])
+        self.brief["last"] = {}
+        self.brief["warnings"] = ["stale"]
+        self.assertFalse(call()["older"])
+        self.brief["warnings"] = []
+        snapshot["failed"] = ["org/a"]
+        (jobs.parent / "leads.json").write_text(json.dumps(snapshot))
+        self.assertFalse(call()["older"])
+        self.assertEqual(call()["retry"], ["org/a"])
+        snapshot["failed"] = []
+        snapshot["pages"] = {}
+        (jobs.parent / "leads.json").write_text(json.dumps(snapshot))
+        self.assertFalse(call()["older"])
+        self.assertFalse(call()["refresh_intake"])
         control["claimed_at"] = "second"
         self.assertTrue(call()["refresh_intake"])
         self.assertFalse(call()["assignments"])

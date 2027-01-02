@@ -9,7 +9,7 @@ from pathlib import Path
 
 from delivery.adl_worker import target
 from delivery.campaign import active, owner_guard
-from delivery.intake_activity import covered, lead
+from delivery.intake_activity import covered, fresh_sample, lead
 from delivery.revisions import FULL_REVISION
 from delivery.upstream_brief import build, load, version
 from .batch import submit
@@ -179,8 +179,7 @@ def main():
             pace = state / "pace"
             source = pace / "leads.json"
             snapshot = json.loads(source.read_text()) if source.exists() else {}
-            fresh = (snapshot.get("claim") == control["claimed_at"] and
-                     0 <= (datetime.now(timezone.utc) - datetime.fromisoformat(snapshot["at"])).total_seconds() < 3600)
+            fresh = fresh_sample(snapshot, control["claimed_at"], datetime.now(timezone.utc))
             retired = pace / "reviewed-leads.json"
             done = set(json.loads(retired.read_text())) if retired.exists() else set()
             if args.slots < 1:
@@ -191,12 +190,27 @@ def main():
                 done.update(args.done)
                 record(retired, sorted(done))
             candidates = shortlist(data, brief, skipped=skipped)
+            available = []
             rows = plan(data, brief, pace / "jobs", candidates, args.slots * 2,
-                        args.busy, snapshot["repos"] if fresh else {}, done, skipped=skipped)
+                        args.busy, snapshot["repos"] if fresh else {}, done, skipped=skipped, available=available)
+            older = []
+            retry = []
+            refresh = not fresh
+            pending = brief["last"] and not brief["last"].get("result")
+            if fresh and not rows and available and not pending:
+                refresh = "pages" not in snapshot
+                retry = [r for r in available if r in snapshot.get("failed", [])]
+                older = [r for r in available if r in snapshot.get("pages", {}) and r not in retry]
+            reason = wake(brief, skipped, refresh)
+            if older:
+                reason = "Continue intake with --queue --older and the listed repositories."
+            elif retry:
+                reason = "Check API availability before retrying failed repositories with --queue --older."
+
             print(json.dumps(dict(claimed_at=control["claimed_at"], observed_at=brief["observed_at"],
                                   warnings=brief["warnings"], unfinished=brief["unfinished"],
-                                  skipped=skipped, next_wake=None if rows else wake(brief, skipped, not fresh),
-                                  refresh_intake=not fresh, assignments=rows[:args.slots],
+                                  skipped=skipped, next_wake=None if rows else reason,
+                                  refresh_intake=refresh, older=older, retry=retry, assignments=rows[:args.slots],
                                   standby=rows[args.slots:])))
         return
     if args.action == "patch":

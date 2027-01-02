@@ -8,7 +8,7 @@ from delivery.portfolio import intake
 from delivery.upstream_brief import version
 
 
-def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=(), *, skipped=None):
+def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=(), *, skipped=None, available=None):
     if skipped is None:
         skipped = Counter()
     if slots < 1:
@@ -70,6 +70,8 @@ def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=(), *, s
         repo = row["repository"]
         if repo not in eligible or repo.casefold() in used:
             continue
+        if available is not None:
+            available.append(repo)
         history = row.get("history", {})
         for lead in (backlog or {}).get(repo, []):
             url = lead["issue"]

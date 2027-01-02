@@ -19,6 +19,11 @@ worker. Keep preparing the next contribution during verification and publication
    independent patch](../docs/worker-pace.md#prepare-the-next-patch) immediately.
    During intake, use `delivery.intake_activity "$state" --queue` with Python's
    module runner. Reuse its shared evidence through `delivery.pace.flow team`.
+   When assignments and standby are empty, follow `next_wake`. If `older` lists
+   repositories, run `python3 -B -m delivery.intake_activity "$state" --queue --older OWNER/REPO ...`
+   with those names in portfolio order as API capacity permits. Check the team
+   again after each batch. Retry names in `retry` with the same command only
+   after resolving the API error. Never advance coverage from a sample.
    Delegate read-only triage of distinct issues from the first batch
    immediately. Refill from standby on each completion before broad scans. Prioritize
    actionable PR follow-up, eligible patches and independent review alongside
