@@ -54,7 +54,11 @@ class FlowTests(unittest.TestCase):
                      bodyText="", authorAssociation="NONE")
         def rows():
             return flow.shortlist(self.data, self.brief | dict(review=[]), {"a/b": {"recent": [issue]}})
+        self.data["coverage"][self.repo].update(open_prs=1, verified_window_merges=1)
         self.assertEqual(rows()[0]["state"], "screen")
+        self.data["proposals"] = {"p": dict(id="p", repository=self.repo, issue=issue["url"], state="published")}
+        self.assertFalse(rows())
+        self.data["proposals"].clear()
         self.data["coverage"][self.repo]["next_action"] = "#1 waiting"
         self.assertFalse(rows())
         self.data["coverage"][self.repo]["next_action"] = ""

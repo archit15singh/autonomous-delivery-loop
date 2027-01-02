@@ -16,8 +16,8 @@ class ActivityTests(unittest.TestCase):
         self.ledger["org/pr"]["open_prs"] = 1
         self.ledger["org/human"]["next_owner"] = "human contributor"
         groups = partition(self.focus, self.ledger, {"other"})
-        self.assertEqual(groups["discovery"], ["org/repo"])
-        self.assertEqual(groups["represented"], ["org/pr"])
+        self.assertEqual(groups["discovery"], ["org/repo", "org/pr"])
+        self.assertEqual(groups["represented"], [])
         self.assertEqual(groups["recheck"], ["org/cla", "other/agent", "org/human"])
         self.assertNotIn("other", query(groups["discovery"]))
         del self.ledger["org/pr"]
@@ -53,6 +53,7 @@ class ActivityTests(unittest.TestCase):
                      labels=dict(nodes=[dict(name="Help Wanted")]), comments=dict(nodes=[]),
                      assignees=dict(totalCount=0), closedByPullRequestsReferences=dict(totalCount=0))
         self.assertTrue(lead("org/repo", issue)["invited"])
+        self.assertIsNotNone(lead("org/repo", issue | dict(title="Linux kernel version parsing")))
         for change in [dict(title="CUDA kernel"), dict(assignees=dict(totalCount=1)),
                        dict(closedByPullRequestsReferences=dict(totalCount=1)), dict(state="CLOSED"),
                        dict(comments=dict(nodes=[dict(bodyText="I’m working on this")]))]:
@@ -90,7 +91,11 @@ class ActivityTests(unittest.TestCase):
         row["next_owner"] = "operator"
         self.assertEqual(group(), ["recheck"])
         row["next_owner"] = "ADL"
-        for state in ("qualified", "verification", "ready", "published", "unknown"):
+        row.update(verified_window_merges=1, open_prs=1)
+        for state in ("published", "merged", "closed"):
+            proposals["proposal:b"]["state"] = state
+            self.assertEqual(group(), ["discovery"])
+        for state in ("qualified", "verification", "ready", "unknown"):
             proposals["proposal:b"]["state"] = state
             self.assertEqual(group(), ["represented"])
         proposals["proposal:b"].update(state="candidate", repository="other/agent")

@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from shutil import disk_usage
 
-from .portfolio import CONFIG, intake
+from .portfolio import CONFIG, intake, tier_sizes
 from .upstream_holds import STANDING_PR_HOLD, hold_keys
 from .upstream_next import project, read, select_next, write
 from .upstream_receipts import RECEIPT_FILE
@@ -216,7 +216,7 @@ def build(data, now, since=None):
             "research": queues["discovery"][:5] if "intake" in options else [],
         }
         if "tier_sizes" in data["portfolio"]:
-            priority["portfolio"]["tier_sizes"] = data["portfolio"]["tier_sizes"]
+            priority["portfolio"]["tier_sizes"] = tier_sizes(data["portfolio"]["tier_sizes"], len(scope))
     return {
         **priority,
         "scan_cached_merges": cached_merges,

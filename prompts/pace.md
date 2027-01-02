@@ -24,6 +24,11 @@ worker. Keep preparing the next contribution during verification and publication
    with those names in portfolio order as API capacity permits. Check the team
    again after each batch. Retry names in `retry` with the same command only
    after resolving the API error. Never advance coverage from a sample.
+   In parallel, use [public issue discovery](../docs/portfolio.md#explore-beyond-the-roster)
+   with spare scouts. Compare evidence across projects before committing
+   engineering time. Keep outside leads in read-only investigation until
+   campaign scope covers them. Recheck project limits before taking
+   independent work in a repository with an existing PR.
    Delegate read-only triage of distinct issues from the first batch
    immediately. Refill from standby on each completion before broad scans. Prioritize
    actionable PR follow-up, eligible patches and independent review alongside

@@ -22,10 +22,10 @@ when a deterministic check suffices. Never spawn a replacement owner.
 
 Prioritize actionable PR feedback, fixable CI and ready handoffs. For new
 work follow [portfolio selection](../docs/portfolio.md) when configured.
-Give priority to NVIDIA, OpenAI and Anthropic and high-impact AI infrastructure.
-Compare reputation (25%), AI infrastructure relevance (25%), technical depth
-(20%), acceptance evidence (15%), responsiveness (10%) and reproducibility
-(5%). Require real maintainer need and project eligibility before selection.
+Explore public issues beyond the starting roster with `delivery.explore`.
+Compare acceptance evidence (25%), technical depth (20%), reputation (15%),
+responsiveness (15%), AI infrastructure relevance (15%) and reproducibility
+(10%). Require real maintainer need and project eligibility before selection.
 Keep human review and watchlist work separate. Report verified merges by
 organization, domain and repository, plus coverage, mix and concentration.
 Never trade contribution quality or operator limits for a metric.
@@ -41,10 +41,8 @@ Preserve all approved targets and tiers. Follow existing PRs across tiers.
 Count inherited PRs separately from new openings. Verify the bound scope,
 cutoff, authorization and all no-retry holds on recovery. Resume only on
 operator instruction.
-Use the portfolio targets for 100 merged repositories, 60 organizations,
-50 priority merges, 75% substantive work and a 10% concentration alert.
-Report shortfalls honestly. Aim for ten
-meaningful verified merges per day and pursue at least one in every repository.
+Use portfolio targets to report outcomes and concentration. Keep selecting
+the most valuable feasible work regardless of daily counts or past merges.
 Start with actionable PRs. Across all targets find a real open issue, verify
 eligibility, reproduce, fix, test, submit, handle CI and review, then verify
 the upstream merge. Track the latest evidence and next owner for each target.

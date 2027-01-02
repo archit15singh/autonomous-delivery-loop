@@ -151,7 +151,7 @@ class BriefTests(unittest.TestCase):
         write(self.state / "coverage.json", {"team/repo": dict(cursor="2026-01-01T00:00:00Z", next_owner="ADL")})
         current = self.snapshot()
         self.assertEqual(current["options"], base["options"])
-        self.assertEqual(current["portfolio"]["research"][0]["score"], 35)
+        self.assertEqual(current["portfolio"]["research"][0]["score"], 21)
         write(self.state / "coverage.json", {"team/repo": dict(cursor="2026-01-01T00:00:00Z", next_owner="human")})
         self.assertIn("stale", self.note("intake", fails=True))
         self.snapshot()

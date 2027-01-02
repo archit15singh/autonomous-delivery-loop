@@ -32,6 +32,10 @@ class PortfolioTests(unittest.TestCase):
         self.assertIsNone(due)
         self.assertEqual(queues["autonomous"][0]["issue"], self.url)
 
+    def test_acceptance_and_response_outweigh_brand(self):
+        self.assertGreater(score(dict(acceptance=5, responsiveness=5)),
+                           score(dict(reputation=5, ai_infrastructure=5)))
+
     def test_estimated_effort_breaks_comparable_issue_ties(self):
         self.lead["estimated_minutes"] = 90
         quick = self.url[:-1] + "8"
@@ -48,7 +52,7 @@ class PortfolioTests(unittest.TestCase):
             self.lead, ratings=dict(self.lead["ratings"], depth=4))
         q = self.queues()
         self.assertEqual([r["repository"] for r in q["discovery"][:2]], ["org/r6", "org/r5"])
-        self.assertEqual([r["score"] for r in q["autonomous"]], [85, 81])
+        self.assertEqual([r["score"] for r in q["autonomous"]], [80, 76])
         self.assertEqual(q["autonomous"][0]["issue"], self.url)
         self.assertEqual(score({}), 0)
         for invalid in (6, -1, True, 3.5):
@@ -92,7 +96,12 @@ class PortfolioTests(unittest.TestCase):
         self.config["issues"][f"https://github.com/{lead}/issues/8"] = self.lead
         self.assertEqual(self.queues()["discovery"][1]["repository"], lead)
         self.assertFalse(any(x["repository"] == lead for x in self.queues(lead)["autonomous"]))
-        self.config["tier_sizes"] = [50, 200, 249]
+        self.focus["repositories"].append(dict(repository="another/project"))
+        self.profiles["another/project"] = self.profiles["org/r0"].copy()
+        self.ledger["another/project"] = self.ledger["org/r0"].copy()
+        grown = self.queues()
+        self.assertEqual(sum(r["tier"] == 3 for r in grown["discovery"]), 251)
+        self.config["tier_sizes"] = [50, -1, 250]
         with self.assertRaises(ValueError):
             self.queues()
 
@@ -104,7 +113,7 @@ class PortfolioTests(unittest.TestCase):
         order = [x["repository"] for x in self.queues()["discovery"]]
         self.assertEqual(order[:4], ["org/r1", "org/r2", "org/r8", "org/r9"])
         self.assertEqual(self.queues("org/r8")["discovery"][2]["repository"], "org/r9")
-        self.assertEqual(self.queues()["autonomous"][0]["score"], 85)
+        self.assertEqual(self.queues()["autonomous"][0]["score"], 80)
 
     def test_gates_win_over_rank(self):
         self.assertEqual(len(self.queues("org")["watchlist"]), 250)
