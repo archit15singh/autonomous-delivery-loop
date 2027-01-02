@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from .contribution_policy import SUBMISSION, restriction
 from .portfolio import CONFIG, cursor, from_state
 from .run_state import record
 from .upstream_holds import hold_keys
@@ -29,7 +30,7 @@ def partition(focus, ledger, holds, proposals=None):
             for entry in records
         ):
             group = "represented"
-        elif row.get("publication_gate") or row.get("next_owner") != "ADL":
+        elif restriction(row, *SUBMISSION) or row.get("next_owner") != "ADL":
             group = "recheck"
         else:
             group = "discovery"

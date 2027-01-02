@@ -10,6 +10,31 @@ Save the effective source links and revisions with the proposal. Recheck
 inherited guidance before publication even if the project base is unchanged.
 Keep personal attestations with the contributor.
 
+When qualifying a lead, record the applicable rule in its existing
+`coverage.json` entry. For example, a project may allow generated code and
+require a human to write the summary.
+
+```json
+{
+  "contribution_policy": {
+    "source": "https://github.com/example/project/blob/main/CONTRIBUTING.md",
+    "checked_at": "2027-01-01T12:00:00Z",
+    "requirements": {"code": "allowed", "pr_description": "human_required"}
+  }
+}
+```
+
+Use `code`, `pr_description`, `comments`, `certification` and `disclosure` as
+applicable. Record `allowed`, `no_rule` (checked and silent), `human_required`,
+`prohibited`, `required` or `unknown`. Omit unrelated actions. Keep source
+links for any exceptions and the responsible person in the proposal.
+For missing legacy notes, check the source on next use. Unreadable rules
+stay unknown. Recheck the specific rule before acting, including manual CLI
+commands. Refresh changed notes before delegation or a write. Respect any
+stricter gate or hold. Leave human-only prose entirely to the contributor.
+Required disclosure or certification goes to the owner for resolution.
+No note grants permission. Continue permitted local work independently.
+
 ## Check the fork before an expensive build
 
 When the connection has rejected workflow writes, compare the existing fork's

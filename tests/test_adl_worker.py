@@ -117,3 +117,10 @@ pathlib.Path('calc.py').write_text('def add(a, b): return a + b\\n')
         self.assertIn("ownership", self.invoke(fail=True))
         self.assertFalse(self.out.exists())
         self.assertEqual(len(list((self.root / "codex-usage").glob("*.json"))), 1)
+
+    def test_worker_honors_policy_without_portfolio(self):
+        note = dict(source="https://example.org/rules", checked_at="2027-01-01",
+                    requirements={"code": "human_required"})
+        (self.root / "coverage.json").write_text(json.dumps({"team/repo": dict(contribution_policy=note)}))
+        self.assertIn("publication gate", self.invoke(fail=True))
+        self.assertFalse(self.out.exists())

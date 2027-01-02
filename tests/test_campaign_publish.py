@@ -101,3 +101,14 @@ class CampaignPublishTests(unittest.TestCase):
         write(self.state / PASS, checkpoint)
         with self.assertRaisesRegex(ValueError, "uninterrupted evidence"):
             publish.preview(self.state)
+
+    def test_changed_policy_before_branch_update(self):
+        rules = {"pr_description": "human_required"}
+        note = dict(source="https://example.org/rules", checked_at="2027-01-01", requirements=rules)
+        coverage = {"TEAM/repo": dict(contribution_policy=note)}
+        write(self.state / "coverage.json", coverage)
+        self.assertEqual(publish.preview(self.state)[0], self.key)
+        rules["code"] = "prohibited"
+        write(self.state / "coverage.json", coverage)
+        with self.assertRaisesRegex(ValueError, "No authorized publication"):
+            publish.preview(self.state)

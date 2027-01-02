@@ -9,6 +9,7 @@ import re
 from pathlib import Path, PurePosixPath
 import time
 
+from .contribution_policy import entry, restriction
 from .github import PR_URL, gh_json, requested_reviewers
 from .upstream_ci import REPO_AFFILIATION
 from .upstream_next import read, write
@@ -110,7 +111,9 @@ def discover(repo, number, head, history=None):
 def contact_allowed(coverage, url, reason, login):
     """Apply recorded preferences to suggestions and recheck them before sending."""
     repo = PR_URL.fullmatch(url)[1].casefold()
-    policy = next((row for name, row in coverage.items() if name.casefold() == repo), {})
+    policy = entry(coverage, repo)
+    if restriction(policy, "comments", "disclosure"):
+        return False
     muted = {name.casefold() for name in policy.get("no_ping", [])}
     if "*" in muted or login.casefold() in muted:
         return False
