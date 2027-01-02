@@ -12,7 +12,7 @@ from shutil import disk_usage
 from .portfolio import CONFIG, intake, tier_sizes
 from .upstream_holds import STANDING_PR_HOLD, hold_keys
 from .upstream_next import project, read, select_next, write
-from .upstream_receipts import RECEIPT_FILE
+from .upstream_receipts import RECEIPT_FILE, unfinished_attempt
 
 PASS = "agent-pass.json"
 
@@ -54,6 +54,7 @@ def load(state):
     auth = state / "authorization.md"
     data["authorization"] = auth.read_text().strip() if auth.exists() else None
     data["receipts"] = read(state / RECEIPT_FILE, {})
+    data["outreach"] = read(state / "outreach-receipts.json", [])
     data["free_bytes"] = disk_usage(state).free
     data["pass"] = read(state / PASS, {})
     return data
@@ -161,7 +162,10 @@ def build(data, now, since=None):
     events = data["upstream-events"] or {}
     unfinished = [dict(id=r["decision"]["id"], action=r["decision"]["action"])
                   for r in data["receipts"].values()
-                  if not r.get("result") or r["result"].get("outcome") in {"interrupted", "uncertain"}]
+                  if unfinished_attempt(r)]
+    unfinished.extend({"id": url, "action": "outreach"}
+                      for receipt in data.get("outreach", []) if receipt["state"] == "pending_confirmation"
+                      for url in receipt["batch"]["pull_requests"])
     unfinished.extend({"event": k} for k, r in events.items() if r.get("interruption") and not r.get("result"))
     today = "intake:" + now.astimezone(cutoff.tzinfo).date().isoformat()
     last = checkpoint.get("last")

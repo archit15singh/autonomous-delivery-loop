@@ -62,6 +62,9 @@ class CampaignPublishTests(unittest.TestCase):
         with patch.object(publish, "gh_json", side_effect=[{"headRefOid": "a"*40}, {"headRefOid": "c"*40}]):
             with self.assertRaisesRegex(ValueError, "not confirmed"):
                 publish.reconcile(self.state, fixtures.PR)
+            pending = next(r for r in history.values() if "result" not in r)
+            pending["result"] = {"outcome": "uncertain"}
+            write(self.state / RECEIPT_FILE, history)
             self.assertEqual(publish.reconcile(self.state, fixtures.PR)["outcome"], "published")
         self.assertTrue(all("result" in row for row in read(self.state / RECEIPT_FILE, {}).values()))
 
