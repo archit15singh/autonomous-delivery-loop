@@ -8,6 +8,16 @@ from delivery import factory_issue
 from delivery.upstream_actions import ActionLedger
 
 
+def draft_for_mocked_generation(_folder, plan, candidate):
+    return {"issue": plan["issue"], "base": plan["base"], "candidate": candidate}, "draft body"
+
+
+def permit_publication(path, plan, candidate):
+    intent, _ = draft_for_mocked_generation(None, plan, candidate)
+    path.write_text(json.dumps({"intent": intent, "operator": "owner"}))
+    return path
+
+
 class IssueDispatchTest(unittest.TestCase):
     def test_approval_binds_spec_and_duplicate_dispatch_returns_previous_pr(self):
         with TemporaryDirectory() as folder:
@@ -22,7 +32,9 @@ class IssueDispatchTest(unittest.TestCase):
             plan = {"issue": url, "number": 34, "base": "a" * 40,
                     "snapshot_sha256": "b" * 64, "spec_sha256": sha}
             approval.write_text(json.dumps({"plan": plan, "operator": "owner"}))
+            permit = permit_publication(root / "publication-approval.json", plan, "c" * 40)
             with (
+                patch.object(factory_issue, "draft_publication", side_effect=draft_for_mocked_generation),
                 patch.object(factory_issue, "issue_plan", return_value=plan) as read_plan,
                 patch.object(factory_issue, "gh_json", side_effect=[
                     {"login": "owner"}, {"permissions": {"push": True}},
@@ -34,7 +46,8 @@ class IssueDispatchTest(unittest.TestCase):
                 patch.object(factory_issue, "publish", return_value="https://example.test/pr") as publish,
             ):
                 def dispatch(grant):
-                    return factory_issue.run_issue(root, url, spec, grant, ledger, root / "runs", "model", 50)
+                    return factory_issue.run_issue(root, url, spec, grant, ledger, root / "runs", "model", 50,
+                                                   publication_approval=permit)
 
                 self.assertEqual(dispatch(None)["state"], "waiting_for_approval")
                 read_plan.return_value = {**plan, "spec_sha256": "changed"}
@@ -46,6 +59,7 @@ class IssueDispatchTest(unittest.TestCase):
                 generate.assert_called_once()
                 publish.assert_called_once()
                 self.assertEqual(first["state"], "published")
+                self.assertEqual(first["human_approvals"], 2)
                 self.assertEqual(second["reservation"]["result"], first)
 
     def test_subagent_opt_in_is_bound_to_the_reviewed_plan(self):
@@ -103,6 +117,8 @@ class GenerationRecoveryTest(unittest.TestCase):
         self.enterContext(patch.object(factory_issue, "running_definition",
                                              side_effect=lambda *_: {"revision": self.plan["base"]}))
         self.generate = self.enterContext(patch.object(factory_issue, "generate", return_value="c" * 40))
+        self.enterContext(patch.object(factory_issue, "draft_publication", side_effect=draft_for_mocked_generation))
+        self.publication_approval = permit_publication(root / "publication-approval.json", self.plan, "c" * 40)
         self.publish = self.enterContext(patch.object(factory_issue, "publish", return_value="draft"))
 
     def approve(self):
@@ -110,7 +126,8 @@ class GenerationRecoveryTest(unittest.TestCase):
 
     def run_issue(self, retry=None, receipts=None):
         return factory_issue.run_issue(self.root, self.issue, self.spec, self.approval, self.ledger,
-                                       receipts or self.receipts, "model", 50, retry_generation=retry)
+                                       receipts or self.receipts, "model", 50, retry_generation=retry,
+                                       publication_approval=self.publication_approval)
 
     def test_process_death_preserves_attempt_and_requires_an_explicit_current_retry(self):
         import subprocess
@@ -145,6 +162,10 @@ with patch.object(f, 'issue_plan', return_value=grant['plan']), patch.object(f.s
         self.approve()
         self.assertEqual(self.run_issue(42)["state"], "generation_interrupted")
         self.generate.assert_not_called()
+        pending = self.run_issue(1)
+        self.assertEqual(pending["state"], "stale_publication_approval")
+        self.publish.assert_not_called()
+        permit_publication(self.publication_approval, self.plan, pending["candidate"])
         recovered = self.run_issue(1)
         self.assertEqual((recovered["state"], recovered["generation_attempt"]), ("published", 2))
         self.assertIsNone(recovered["wall_seconds"])
@@ -221,18 +242,21 @@ with patch.object(f, 'issue_plan', return_value=grant['plan']), patch.object(f.s
         with factory_issue.lock(folder):
             factory_issue.record(folder / "verified-head.json", {"candidate": "d" * 40})
 
+        permit_publication(self.publication_approval, self.plan, "d" * 40)
         published = self.run_issue()
         self.assertEqual((published["state"], published["generation_attempt"]), ("published", 1))
         self.assertEqual(published["head"], "d" * 40)
         self.generate.assert_not_called()
-        self.publish.assert_called_once_with(self.root, folder.resolve(), self.plan, "d" * 40)
+        intent, _ = draft_for_mocked_generation(None, self.plan, "d" * 40)
+        self.publish.assert_called_once_with(self.root, folder.resolve(), self.plan, "d" * 40, approved=intent)
 
     def test_retry_restores_published_receipt_and_index_after_indexing_failure(self):
         index = self.root / "index"
 
         def dispatch():
             return factory_issue.run_issue(self.root, self.issue, self.spec, self.approval,
-                                           self.ledger, self.receipts, "model", 50, index)
+                                           self.ledger, self.receipts, "model", 50, index,
+                                           publication_approval=self.publication_approval)
 
         with patch.object(factory_issue, "index_publication", side_effect=[OSError("offline"), None]) as store:
             with self.assertRaisesRegex(OSError, "offline"):

@@ -2,6 +2,9 @@
 
 Keep the objective, acceptance check, latest verified milestone, unresolved decisions, and next action in a short local note at `.adl/upstream-ci/active.md`. Update it when a milestone or the next action changes. Include the receipt path and exact revision for verified work. Include the job URL or process handle for work still running. Record who owns a decision and the scope of any approval. For concurrent tasks, give each a separate note and pass its path with `--note`.
 
+Before acting on PR feedback, [refresh the full discussion](ci-follow-up.md)
+and record the current request, outstanding decisions, next actor and comment links.
+
 Run this from the canonical checkout after compaction or in a fresh session:
 
 ```sh

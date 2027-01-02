@@ -402,3 +402,19 @@ python3 -m delivery.console --root "$PWD" --port 8765
 Open `http://127.0.0.1:8765/`. The overview reads the local upstream board and run index. Use the queue to filter PRs, inspect their current recorded checks and follow the links to GitHub. Refresh rereads local evidence after a 30-second cache window. The campaign monitor publishes `queue-live-board.json` independently of the console. The console selects the freshest valid snapshot and can fall back to earlier local receipts. A timestamp with zero PRs indicates an empty board. An unavailable board has no timestamp.
 
 Runs & traces shows indexed receipts and recognized local Codex transcript layouts. Session details display bounded events. Choose **Show recorded agent messages** to inspect message excerpts. The viewer omits command and tool-output fields. Message excerpts may contain private context quoted by an agent. Judge scores, improvement experiments, benchmark cohorts and usage come from available factory evidence. Benchmark selections are browser-local. Billed USD requires an actual billing measurement. This console serves one operator on loopback and provides read-only access to the factory.
+
+### Approve the exact prepared draft
+
+The issue-run command keeps the existing spec approval and separate local
+candidate verification. After the candidate is verified, it returns
+`waiting_for_publication_approval` with `draft.md` and a publication intent
+binding the repository, branch, base, candidate, title and body digest.
+The operator reviews the intent and draft, then supplies a local approval file
+containing `{"operator": "YOUR_GITHUB_LOGIN", "intent": PUBLISHED_INTENT_OBJECT}`
+using `--publication-approval FILE`. Keep the approval file under operator
+control. Both the CLI and Python issue runner require the approval. The
+runner rechecks the live issue and rejects a changed intent. It also checks
+the fetched draft's title and body before recording publication, including
+when resuming an earlier attempt.
+This approval covers opening that exact owned draft. Merge and deployment
+have their own approval decisions.

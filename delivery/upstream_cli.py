@@ -50,6 +50,8 @@ def register(commands):
     baseline.add_argument("--output", type=Path, required=True)
     baseline.add_argument("--realm", nargs="?", const=DEFAULT_TEMPLATE, default=DEFAULT_TEMPLATE, type=Path,
                           metavar="LIMA_YAML", help="use a reviewed alternative Lima template")
+    upstream.add_argument("--runs", type=Path, help="index a full local readiness replay")
+    upstream.add_argument("--pr", help="exact GitHub PR URL for the indexed replay")
     ready = commands.add_parser("upstream-prepare", help="verify a local upstream candidate and prepare its PR body")
     ready.set_defaults(upstream_handler=prepare_command)
     ready.add_argument("--repo", type=Path, required=True)
@@ -67,6 +69,8 @@ def register(commands):
     ci.add_argument("--file", type=Path, help="one GitHub PR URL per line")
     ci.add_argument("--output", type=Path, default=Path("-"))
     ci.add_argument("--review", action="store_true", help="include reviews, unresolved threads, and merge state")
+    ci.add_argument("--discussion", action="store_true",
+                    help="include --review plus fresh PR description, comments and review replies")
     ci.add_argument("--previous", type=Path, help="reuse recent immutable merge observations from this board")
     ci.add_argument("--runs", type=Path, help="compare current revisions with the local factory run index")
     ci.add_argument("--ledger", type=Path, help="record proposed follow-up actions in a local SQLite ledger")
@@ -171,30 +175,38 @@ def merges_command(args, parser):
     ))
 
 
+def checked_factory_revision(args):
+    if args.pr and (not args.runs or not PR_URL.fullmatch(args.pr)):
+        raise ValueError("--pr needs an exact GitHub PR URL and --runs")
+    if args.runs:
+        return running_definition(Path(__file__).resolve().parents[1])["revision"]
+
+
+def record_upstream_run(args, factory, receipt, started, browser=None):
+    factory_repo = Path(__file__).resolve().parents[1]
+    write(args.output / "factory-definition.json", running_definition(factory_repo, factory))
+    (args.output / "candidate.patch").write_bytes(git(
+        "diff", "--binary", receipt["base"], receipt["candidate"], "--", cwd=args.repo))
+    files = {"readiness": "receipt.json", "definition": "factory-definition.json"}
+    if browser and receipt["verdict"] == "verified":
+        files["browser"] = "browser-evidence/" + browser.name
+    spec = args.output / "run-spec.json"
+    write(spec, {"id": f"upstream-{receipt['candidate'][:12]}-{time.time_ns()}",
+                 "head": receipt["candidate"], "base": receipt["base"], "pr": args.pr,
+                 "factory_revision": factory, "finished_at": datetime.now(timezone.utc).isoformat(),
+                 "metrics": {"wall_seconds": round(time.monotonic() - started, 3)},
+                 "receipts": files, "patch": "candidate.patch"})
+    run_record(spec, args.runs)
+
+
 def prepare_command(args, parser):
     try:
-        if args.pr and (not args.runs or not PR_URL.fullmatch(args.pr)):
-            raise ValueError("--pr needs an exact GitHub PR URL and --runs")
-        factory_repo = Path(__file__).resolve().parents[1]
-        factory = running_definition(factory_repo)["revision"] if args.runs else None
+        factory = checked_factory_revision(args)
         started = time.monotonic()
         receipt = prepare(args.repo, args.contract, args.template, args.evidence_url,
                           args.output, browser=args.browser_proof, realm_template=args.realm)
         if args.runs:
-            verified_files = {"readiness": "receipt.json"}
-            if args.browser_proof and receipt["verdict"] == "verified":
-                verified_files["browser"] = "browser-evidence/" + args.browser_proof.name
-            spec = args.output / "run-spec.json"
-            write(args.output / "factory-definition.json", running_definition(factory_repo, factory))
-            (args.output / "candidate.patch").write_bytes(git(
-                "diff", "--binary", receipt["base"], receipt["candidate"], "--", cwd=args.repo))
-            verified_files["definition"] = "factory-definition.json"
-            write(spec, {"id": f"upstream-{receipt['candidate'][:12]}-{time.time_ns()}",
-                         "head": receipt["candidate"], "base": receipt["base"], "pr": args.pr,
-                         "factory_revision": factory, "finished_at": datetime.now(timezone.utc).isoformat(),
-                         "metrics": {"wall_seconds": round(time.monotonic() - started, 3)},
-                         "receipts": verified_files, "patch": "candidate.patch"})
-            run_record(spec, args.runs)
+            record_upstream_run(args, factory, receipt, started, browser=args.browser_proof)
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
     print(receipt["verdict"], file=sys.stderr)
@@ -202,7 +214,7 @@ def prepare_command(args, parser):
 
 
 def ci_command(args, parser):
-    if args.ledger and not args.review:
+    if args.ledger and not (args.review or args.discussion):
         parser.error("--ledger requires --review")
     urls = args.urls
     try:
@@ -210,7 +222,7 @@ def ci_command(args, parser):
             urls += [line.strip() for line in args.file.read_text().splitlines() if line.strip()]
         scan = time.time_ns()
         previous = json.loads(args.previous.read_text()) if args.previous and args.previous.is_file() else []
-        records = inspect_prs(urls, review=args.review, previous=previous)
+        records = inspect_prs(urls, review=args.review, previous=previous, discussion=args.discussion)
         if args.runs:
             attach_local_replay(records, indexed_runs(args.runs))
         if args.ledger:
@@ -252,12 +264,21 @@ def propose_command(args, parser):
 
 def replay_command(args, parser):
     try:
-        receipt = replay(args.repo, args.contract, args.output, realm_template=args.realm)
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        factory = checked_factory_revision(args)
+        if args.runs:
+            profile = json.loads(args.contract.read_bytes()).get("readiness", {})
+            if profile.get("browser_required") is True:
+                raise ValueError("index browser-required work with upstream-prepare and --browser-proof")
+        started = time.monotonic()
+        receipt = replay(args.repo, args.contract, args.output, require_readiness=bool(args.runs),
+                         realm_template=args.realm)
+        write(args.output / "receipt.json", receipt)
+        if args.runs:
+            record_upstream_run(args, factory, receipt, started)
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
-    write(args.output / "receipt.json", receipt)
     print(receipt["verdict"], file=sys.stderr)
-    return 0 if receipt["verdict"] == "verified" else 1
+    return int(receipt["verdict"] != "verified")
 
 
 def reproduce_command(args, parser):

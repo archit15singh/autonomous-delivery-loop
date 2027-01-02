@@ -2,11 +2,47 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 
 from .process import logged_command
 from .revisions import FULL_REVISION, check_candidate, git
 from .test_realm import LimaRealm, environment
+
+
+INPUT_DIRECTORY = "replay-inputs"
+INPUT_PREFIX = "{inputs}/"
+
+
+def read_replay_inputs(folder, manifest):
+    if not isinstance(manifest, dict):
+        raise ValueError("replay_inputs must map file paths to SHA-256 digests")
+    root = folder.resolve()
+    files = {}
+    for name, digest in manifest.items():
+        path = Path(name)
+        if (path.is_absolute() or path.as_posix() != name or ".." in path.parts
+                or name == "." or path.parts[0] == "contract.json"):
+            raise ValueError(f"invalid replay input path: {name}")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError(f"invalid replay input digest: {name}")
+        source = (root / path).resolve()
+        if not source.is_relative_to(root) or not source.is_file():
+            raise ValueError(f"replay input must be a file within the contract directory: {name}")
+        content = source.read_bytes()
+        if sha256(content).hexdigest() != digest:
+            raise ValueError(f"replay input digest mismatch: {name}")
+        files[name] = content
+    return files
+
+
+def check_replay_bundle(output, receipt):
+    folder = output / INPUT_DIRECTORY
+    contract = (folder / "contract.json").read_bytes()
+    if (sha256(contract).hexdigest() != receipt["contract_sha256"]
+            or json.loads(contract)["replay_inputs"] != receipt["replay_inputs"]):
+        raise ValueError("archived replay contract does not match the receipt")
+    read_replay_inputs(folder, receipt["replay_inputs"])
 
 
 def validate_command(command):
@@ -81,6 +117,35 @@ def replay(repo, contract_file, output, *, require_readiness=False, realm_templa
         raise ValueError("submission needs a local readiness profile")
     profile = contract.get("readiness")
     checks = readiness_checks(profile) if "readiness" in contract else None
+    manifest = contract.get("replay_inputs", {})
+    files = read_replay_inputs(contract_file.parent, manifest)
+    fixture = contract.get("regression_patch")
+    if "regression_patch" in contract and (
+        not isinstance(fixture, str) or fixture not in files or not files[fixture] or regression
+    ):
+        raise ValueError("regression_patch must name a pinned input and replace regression_paths")
+    output = output.resolve()
+    if realm_template and files:
+        raise ValueError("pinned host replay inputs require local replay, not a Lima realm")
+    input_folder = output / INPUT_DIRECTORY
+
+    def bind(arguments):
+        bound = []
+        for arg in arguments:
+            if arg.startswith(INPUT_PREFIX):
+                name = arg.removeprefix(INPUT_PREFIX)
+                if name not in files:
+                    raise ValueError(f"undeclared replay input: {name}")
+                arg = str(input_folder / name)
+            bound.append(arg)
+        return bound
+
+    bound_command = bind(command)
+    if checks:
+        setup, controls, suite = checks
+        checks = ({**setup, "command": bind(setup["command"])},
+                  [{**control, "command": bind(control["command"])} for control in controls],
+                  {**suite, "command": bind(suite["command"])})
     if type(timeout) is not int or timeout < 1:
         raise ValueError("timeout_seconds must be positive")
     if (
@@ -92,20 +157,29 @@ def replay(repo, contract_file, output, *, require_readiness=False, realm_templa
 
     repo = repo.resolve()
     changed = check_candidate(candidate, base, allowed, cwd=repo)
-    if (not regression and not checks) or not set(regression).issubset(changed):
+    if (not regression and not checks and not fixture) or not set(regression).issubset(changed):
         raise ValueError("regression_paths must name changed files in the candidate")
     if set(regression) == set(changed):
         raise ValueError("the baseline must exclude at least one candidate file")
 
-    # Apply only the regression fixture. All implementation files stay at the base.
+    # Whole-file fixtures remain supported. A reviewed patch can select test hunks.
     patch = None
-    if regression:
+    if fixture:
+        patch = files[fixture]
+        candidate_tree = git("rev-parse", f"{candidate}^{{tree}}", cwd=repo)
+    elif regression:
         patch = git("--literal-pathspecs", "diff", "--binary", "--no-ext-diff",
                     base, candidate, "--", *regression, cwd=repo)
-    output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     runner = environment(output, realm_template)
-    preserve_tree = bool(checks or realm_template)
+    preserve_tree = bool(checks or realm_template or fixture)
+    if files:
+        input_folder.mkdir()
+        (input_folder / "contract.json").write_bytes(raw_contract)
+        for name, content in files.items():
+            target = input_folder / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
     with TemporaryDirectory(prefix="adl-replay-") as temporary:
         root = Path(temporary)
         base_folder, candidate_folder = root / "base", root / "candidate"
@@ -120,6 +194,15 @@ def replay(repo, contract_file, output, *, require_readiness=False, realm_templa
                 if label == "baseline" and patch:
                     apply = ["apply", "--index"] if preserve_tree else ["apply"]
                     workspace.git(*apply, payload=patch)
+                    if fixture:
+                        patched = workspace.git("diff", "--cached", "--no-renames", "--name-only", "-z")
+                        paths = patched.decode().split("\0")[:-1]
+                        if not paths or not set(paths).issubset(changed):
+                            raise ValueError("regression patch must touch only files changed by the candidate")
+                        if workspace.git("write-tree") == candidate_tree:
+                            raise ValueError("regression patch applies the entire candidate to the baseline")
+                if label == "candidate" and fixture:
+                    workspace.git("apply", "--reverse", "--check", payload=patch)
                 expected_tree = workspace.git("write-tree") if preserve_tree else None
                 if checks:
                     setup, controls, suite = checks
@@ -128,7 +211,7 @@ def replay(repo, contract_file, output, *, require_readiness=False, realm_templa
                     if not result["passed"]:
                         reproduction[label] = {"passed": False, "skipped": "setup failed"}
                         continue
-                reproduction[label] = run_check(workspace.folder, command, timeout, expected,
+                reproduction[label] = run_check(workspace.folder, bound_command, timeout, expected,
                                                 output / log, prefix=workspace.prefix)
                 if checks:
                     controlled[label] = [
@@ -162,7 +245,7 @@ def replay(repo, contract_file, output, *, require_readiness=False, realm_templa
     if isinstance(runner, LimaRealm):
         passed = passed and runner.verified
         realm = {"realm": "realm.json", "realm_sha256": sha256(runner.path.read_bytes()).hexdigest()}
-    return {
+    receipt = {
         "base": base,
         "candidate": candidate,
         "contract_sha256": sha256(raw_contract).hexdigest(),
@@ -174,6 +257,12 @@ def replay(repo, contract_file, output, *, require_readiness=False, realm_templa
         **realm,
         "verdict": "verified" if passed else "unverified",
     }
+    if files:
+        receipt["replay_inputs"] = manifest
+        check_replay_bundle(output, receipt)
+    if fixture:
+        receipt["regression_patch"] = fixture
+    return receipt
 
 
 def reproduce(repo, contract_file, output, realm_template):

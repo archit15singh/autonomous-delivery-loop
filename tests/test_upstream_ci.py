@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import unittest
 from unittest.mock import patch
 
@@ -11,6 +12,7 @@ HEAD = "a" * 40
 class UpstreamCITests(unittest.TestCase):
     def setUp(self):
         self.pr = {
+            "reviewDecision": "", "updatedAt": "2026-11-21T09:00:00Z",
             "state": "OPEN", "isDraft": False, "headRefOid": HEAD,
             "baseRefOid": "b" * 40, "headRefName": "fix",
             "baseRefName": "main", "closingIssuesReferences": [],
@@ -59,6 +61,21 @@ class UpstreamCITests(unittest.TestCase):
         self.assertEqual(record["action"], "lookup_failed")
 
     @patch("delivery.upstream_ci.gh_json")
+    def test_merged_pr_includes_discussion_without_ci_requests(self, github):
+        merged = {**self.pr, "body": "An explanation", "state": "MERGED", "mergedAt": "2026-11-21T08:00:00Z",
+                  "mergedBy": {"login": "maintainer"}, "mergeCommit": {"oid": "c" * 40}}
+        github.side_effect = [merged, [[]], [[]], [[]], merged]
+        record, = inspect_prs([URL], discussion=True, previous=[{**merged, "url": URL, "state": "MERGED",
+            "action": "closed", "signals": [], "head": HEAD, "base": HEAD, "merge_commit": HEAD,
+            "observed_at": datetime.now(timezone.utc).isoformat()}])
+        self.assertEqual(record["action"], "closed")
+        self.assertEqual(record["merged_by"], "maintainer")
+        self.assertEqual(record["merge_commit"], "c" * 40)
+        self.assertEqual(record["review"]["discussion"]["entries"], [])
+        self.assertEqual(record["review"]["discussion"]["description"], "An explanation")
+        self.assertFalse(any("actions/runs" in call.args[-1] for call in github.call_args_list))
+
+    @patch("delivery.upstream_ci.gh_json")
     def test_merged_pr_needs_no_further_ci_requests(self, github):
         github.return_value = {**self.pr, "state": "MERGED", "mergedAt": "2026-11-21T08:00:00Z",
                                "mergedBy": {"login": "maintainer"}, "mergeCommit": {"oid": "c" * 40}}
@@ -70,8 +87,6 @@ class UpstreamCITests(unittest.TestCase):
 
     @patch("delivery.upstream_ci.gh_json")
     def test_recent_merged_row_reuses_observation_without_reusing_open_data(self, github):
-        from datetime import datetime, timedelta, timezone
-
         observed = datetime.now(timezone.utc)
         merged = {"url": URL, "head": HEAD, "base": "b" * 40, "merge_commit": "c" * 40,
                   "state": "MERGED", "action": "closed", "signals": [],
@@ -177,17 +192,47 @@ class UpstreamCITests(unittest.TestCase):
                 "reviewThreads": {"nodes": threads},
             }}}}
 
-        github.side_effect = [self.pr, [{"workflow_runs": []}],
-                              [page([{**thread, "isResolved": True}]), page([thread])]]
-        record, = inspect_prs([URL], review=True)
+        def entry(id_, minutes, body, **fields):
+            return {"id": id_, "html_url": URL + f"#{id_}", "body": body,
+                    "created_at": f"2026-11-21T08:{minutes:02d}:00Z",
+                    "user": {"login": "maintainer"}, **fields}
+
+        oldest = entry(1, 0, "Original scope")
+        newest = entry(2, 4, "Updated scope")
+        submitted = entry(3, 1, "Review body", state="CHANGES_REQUESTED",
+                          submitted_at="2026-11-21T08:01:00Z", commit_id=HEAD)
+        pending = entry(4, 1, "Unsubmitted draft", state="PENDING")
+        root = entry(5, 2, "Inline comment", path="fix.py", pull_request_review_id=3)
+        reply = entry(6, 3, "Inline reply", in_reply_to_id=5)
+        graph_pages = [page([{**thread, "isResolved": True}]), page([thread])]
+        feeds = [[[oldest], [newest]], [[pending], [submitted]], [[root], [reply]]]
+        github.side_effect = [self.pr, [{"workflow_runs": []}], graph_pages, *feeds, self.pr]
+        record, = inspect_prs([URL], discussion=True)
         self.assertEqual(record["action"], "checks_passed")
         data = record["review"]
         self.assertEqual(data["action"], "inspect_review_feedback")
         self.assertEqual(data["reviews"][0]["participant"], "bot")
         self.assertEqual([t["url"] for t in data["unresolved_threads"]], [human["url"]])
+        self.assertEqual([t["resolved"] for t in data["threads"]], [True, False])
         self.assertEqual([t["url"] for t in data["recent_affiliated_comments"]], [discussion["url"]])
+        self.assertEqual(data["discussion"]["counts"], {"conversation": 2, "review": 1, "inline": 2})
+        entries = data["discussion"]["entries"]
+        self.assertEqual([item["body"] for item in entries],
+                         ["Original scope", "Review body", "Inline comment", "Inline reply", "Updated scope"])
+        self.assertEqual(entries[3]["in_reply_to_id"], 5)
+        self.assertEqual(entries[2]["review_id"], 3)
+        for call in github.call_args_list[3:6]:
+            self.assertIn("--paginate", call.args)
+            self.assertIn("--slurp", call.args)
 
         github.side_effect = [self.pr, [{"workflow_runs": []}], [page([], "c" * 40)]]
-        record, = inspect_prs([URL], review=True)
+        record, = inspect_prs([URL], discussion=True)
         self.assertEqual(record["action"], "checks_passed")
         self.assertEqual(record["review"]["action"], "lookup_failed")
+
+        for discussion_result in ([*feeds, {**self.pr, "updatedAt": "2026-11-21T09:01:00Z"}],
+                                  [feeds[0], OSError("missing review page")]):
+            github.side_effect = [self.pr, [{"workflow_runs": []}], graph_pages, *discussion_result]
+            record, = inspect_prs([URL], discussion=True)
+            self.assertEqual(record["review"]["action"], "lookup_failed")
+            self.assertNotIn("discussion", record["review"])

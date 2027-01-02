@@ -33,7 +33,31 @@ python3 -m delivery upstream-replay \
   --output .adl/act-6236-replay
 ```
 
+For a PR already on GitHub, add `--runs /path/to/factory-runs --pr PR_URL` to
+`upstream-replay` to index the replay without drafting or editing a PR.
+Indexing requires a full local readiness profile. Use `upstream-prepare`
+with `--browser-proof` when the profile requires browser evidence.
+
 The source checkout must contain both full revisions. Install the toolchain named by the upstream repo before the run. Choose a new output directory for each attempt. Inspect `before.log`, `after.log`, and `receipt.json` in that directory.
+
+For a verifier maintained outside the upstream checkout, list its files under
+`replay_inputs` as a map from contract-relative paths to lowercase SHA-256
+digests. For example, set `"replay_inputs": {"probe.py": "<sha256>"}` and use
+`["python3", "{inputs}/probe.py"]` in the reproduction or readiness commands.
+Include any local fixture files the probe reads. ADL checks the declared
+bytes, executes the copied inputs, and stores them alongside their original
+contract in `replay-inputs/`. Run the archived `replay-inputs/contract.json`
+with a fresh output directory to repeat the replay with the same inputs.
+The run index validates the archived bundle before recording its digests.
+Existing contracts can still use tests in the pinned checkout and the
+toolchain remains an operator prerequisite.
+
+When a test and its fix share a file, put just the reviewed test hunks in a
+patch listed under `replay_inputs`. Set `regression_patch` to that filename
+and set `regression_paths` to an empty list. ADL applies the patch to the
+baseline and checks that it is present on the exact candidate. It rejects
+patches that touch unrelated files or apply the entire candidate. Review
+the patch itself to confirm that the baseline receives only test code.
 
 Keep the workflow's explicit Bash shell when adding hosted replays. GitHub Actions enables `pipefail` for `shell: bash`, so a failing replay still fails the job when its output is piped through `tee`. Check the expected diagnostics in the raw logs before treating a hosted result as verified. [GitHub Actions shell behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#defaultsrun-shell).
 
@@ -177,3 +201,5 @@ generated body for a new PR. For an existing PR, enable
 `post_realm_evidence` on its publication job and in `authorized_writes` to
 post the summary once per base and candidate. This posts the summary and
 evidence link. Artifact upload follows the operator's approved destination.
+
+Pinned input files and regression patches run in local checkouts. Lima guests do not mount these host files. Use a self-contained contract for a VM replay.

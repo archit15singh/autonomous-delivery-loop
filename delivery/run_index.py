@@ -10,6 +10,7 @@ from .factory_definition import check_definition
 from . import browser_proof
 from .run_state import lock, record
 from .github import PR_URL
+from .upstream import check_replay_bundle
 
 
 KEY = re.compile(r"[a-z0-9][a-z0-9._-]{0,79}", re.ASCII)
@@ -122,6 +123,9 @@ def run_record(spec, directory):
                     if request.get("base") and data["base"] != request["base"]:
                         raise ValueError("readiness receipt belongs to another baseline")
                     provenance["contract"] = data.get("contract_sha256")
+                    if "replay_inputs" in data:
+                        check_replay_bundle(path.parent, data)
+                        provenance["replay_inputs"] = data["replay_inputs"]
                 else:
                     runtime_identity = {"deployment": data.get("deployment")}
                     provenance["runtime_contract"] = data.get("contract_sha256")

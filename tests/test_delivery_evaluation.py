@@ -22,10 +22,17 @@ class EvidenceEvaluationTest(unittest.TestCase):
             return {**common, "issue": f"https://github.com/example/project/issues/{number}", **overrides}
 
         report = rank_issues([item(1, impact=5, duplicate=True), item(2, impact=5),
-                              item(3, maintainer_requested=True), item(4, policy_checked=False)])
+                              item(3, maintainer_requested=True), item(4, policy_checked=False),
+                              item(5, maintainer_requested=True, impact=5, engagement_blocked=True),
+                              item(6, maintainer_requested=True, impact=5, human_alignment_required=True,
+                                   human_alignment_evidence=item(5)["issue"] + "#issuecomment-1"),
+                              item(7, human_alignment_required=True,
+                                   human_alignment_evidence=item(7)["issue"] + "#issuecomment-2")])
         self.assertTrue(report["next_issue"].endswith("/3"))
         self.assertEqual([row["reason"] for row in report["waiting_or_skipped"]],
-                         ["existing_fix", "contribution_policy_unchecked"])
+                         ["existing_fix", "contribution_policy_unchecked", "upstream_engagement_blocked",
+                          "human_alignment_required"])
+        self.assertIn(item(7)["issue"], [row["issue"] for row in report["eligible"]])
 
     def test_solver_scope_rejects_unreviewed_modes(self):
         for mode, expected in (("100644", True), ("120000", False), ("160000", False)):

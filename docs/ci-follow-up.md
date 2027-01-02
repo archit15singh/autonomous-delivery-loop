@@ -8,6 +8,13 @@ python3 -m delivery upstream-ci --review --file .adl/upstream-ci/prs.txt \
   --runs .adl/factory-runs --output .adl/upstream-ci/current.json
 ```
 
+For an individual handoff, run `python3 -m delivery upstream-ci --discussion PR_URL`.
+This includes the review scan and bypasses the merge cache. Read the description
+and chronological `review.discussion.entries` for conversation comments, submitted
+reviews and inline replies. Use `review.threads` to distinguish resolved and
+outdated threads. If a lookup fails or the PR changes, refresh before acting.
+Keep routine roster scans on `--review` to avoid downloading every discussion.
+
 The command uses the authenticated GitHub CLI. It checks the PR rollup and the latest pull-request workflow runs for the same fork, branch, and head SHA. Actions workflows awaiting approval can be absent from the rollup. The JSON includes the current base and head, draft status, individual check results, and links. Exit 1 means a lookup failed. Read each record's action to determine the CI disposition.
 
 Pass `--runs` to include local replay evidence alongside CI and review. Once a PR exists, provide `--runs` and `--pr` to `upstream-prepare` so the indexed replay binds to that PR. The scan compares the current GitHub head and base with the indexed revisions for each open PR.
@@ -377,3 +384,52 @@ recording a verified result or clearing that reservation for an intentional
 retry with the scheduler stopped. A timed-out remote write stays unresolved
 until the operator checks GitHub for the actual result, including when the
 PR head has changed.
+
+### Review contribution trust and maintenance
+
+```sh
+python3 -m delivery factory --output .adl/upstream-ci/trust.json trust-report \
+  .adl/upstream-ci/current.json --runs .adl/factory-runs
+python3 -m delivery factory trust-report .adl/upstream-ci/current.json \
+  --runs .adl/factory-runs --draft "$PR_URL"
+```
+
+For a live read-only pass, add `--refresh`. ADL uses the PR URLs in the
+input snapshot and fetches those PRs and the dependencies in the facts
+file. A changed revision or an unavailable lookup leaves that fact out
+of the scorecard and lists it under `stale_facts`. The output includes
+the observations and `as_of` so you can replay them offline. Use
+`--reconcile` with those saved snapshots to reproduce the stale-fact handling.
+
+The report groups exact verification, observed affiliated human feedback,
+maintenance checks, inactive open work and evidence of real adoption.
+The `open_gate_counts` section counts the CI and review observations for
+every open PR, including upstream Actions approval, missing hosted evidence
+and maintainer review or merge. The per-PR `ci_action` and `review_action`
+remain visible alongside local verification even when there is no operator
+action in the queue. These counts do not grant approval for public actions.
+Known contributor agreement check names appear as operator review when no
+distinct CI failure is visible. The report also surfaces draft requirements.
+Any independent failing check stays in the CI investigation queue. For a
+confirmed shared failure, an `upstream_ci_dependency` fact ties the affected
+head to a separate upstream PR and its `covered_checks` list. The report
+tracks that dependency only while every current non-CLA failure is covered.
+A new failed check or a new run URL requires investigation. Pass a separate
+review-enabled `upstream-ci` snapshot of those fixes with `--dependencies`.
+A verified merge puts the affected branches back in the queue for a recheck.
+A close without merge puts the original failure back under investigation.
+The dependency snapshot does not change the contribution counts. A merge
+has no inferred significance, adoption, or interface stability. Supply
+`--facts` for reviewed JSON rows with `pr`, `revision`, `kind`, `evidence` and
+`summary`. Supported facts record substantial work, avoidable rework, a
+maintainer decision, a post-merge check or independently observed adoption.
+Post-merge facts bind to the merge commit. For a local replay, add
+`local_evidence` with the log's `file` (a plain filename beside the facts
+file), `sha256`, and `observed_revision`. The log's first line must contain
+`merge=<merge commit> current=<observed revision>`. The report checks these
+identities and the digest. Confirm ancestry and the replay result before
+recording the reviewed fact. Set an ISO 8601 `observed_at` with a timezone
+to count it as recent. The queue asks for a fresh check after 30 days by
+default. Use `--maintenance-days` to set the interval. Older and undated
+observations remain visible. The case-study output is a local
+draft. Preserve evidence links and confirm the wording before publishing.
