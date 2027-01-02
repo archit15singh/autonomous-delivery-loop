@@ -24,6 +24,14 @@ class FlowTests(unittest.TestCase):
         self.brief = dict(warnings=[], unfinished=[], last={}, review=[self.url], decisions=[],
                           items={self.url: self.item}, versions={self.url: "1"}, holds=[], scope=[self.repo])
 
+    def test_existing_repair_before_qualified_patch(self):
+        key = "proposal:other"
+        self.data["proposals"][key] = dict(id=key, repository=self.repo)
+        self.brief["review"].insert(0, key)
+        self.brief["items"][key] = dict(owner="contributor", state="qualified")
+        self.brief["versions"][key] = "v"
+        self.assertEqual([row["item"] for row in flow.shortlist(self.data, self.brief)], [self.url, key])
+
     def test_cached_until_evidence_changes(self):
         with patch.object(flow, "load", return_value=self.data), patch.object(flow, "build", return_value=self.brief):
             def run():

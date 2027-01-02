@@ -360,7 +360,8 @@ before qualifying. Run `check-issue` again immediately before a manual push
 or PR creation. Existing PR follow-up continues through the regular queue.
 
 If a merged PR only references the issue, read its diff and reproduce the
-problem on current upstream. During qualification, pass
+problem on current upstream. In a bound campaign, candidate registration also
+checks GitHub. At registration or qualification, pass
 `--reviewed-reference <merged-pr-url>` for each confirmed non-fix and explain
 the finding in `--evidence`. The proposal saves those exact references and
 rechecks coverage before implementation and publication. A new unresolved
@@ -375,7 +376,9 @@ and GitHub confirms every reference merged without closing the issue.
 An unfinished proposal still blocks a second candidate.
 
 Use `record --help` to record evidence at each transition. The stages are candidate, qualified,
-implementation, verification, ready, and published. Record the published URL
+implementation, verification, ready, and published. When moving from implementation
+to verification in a bound campaign, include `--scope-review` with the reason
+for each part of the diff and the controls it needs. Record the published URL
 so the monitor picks it up on the next pass. Record the next owner and repeat.
 
 An interrupted local action appears in the autonomous plan with operator

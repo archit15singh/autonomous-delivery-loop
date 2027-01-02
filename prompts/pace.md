@@ -6,6 +6,12 @@ Sol is the single publishing owner. Follow the [native team procedure](../.agent
 at startup and every refill. Dispatch native agents alongside one serial CLI
 worker. Keep preparing the next contribution during verification and publication.
 
+Use the [heavy command guard](../docs/worker-pace.md#one-heavy-command-at-a-time)
+for every build, install, test, index, lint or benchmark. Run native agents'
+heavy checks through the owner. Never pass the claim to them. Check status
+and reconcile health problems before dispatch. On startup expect missing
+locks until the single worker and reporter are verified.
+
 1. Check the canonical checkout against fetched origin/main. Preserve local
    edits. Read the binding, status, authorization, holds, pending work and
    cutoff. Verify previous processes stopped. Never compete with a live owner.
@@ -50,7 +56,7 @@ worker. Keep preparing the next contribution during verification and publication
 6. Save the meter after each pass and at cutoff. Report startup delay, rolling
    utilization, idle gaps, patch attempts, published repairs, opened PRs,
    24-hour merges, inherited merges, estimated credits and missing evidence.
-   Aim for 70–85% useful worker occupancy when independent work exists.
+   Treat idle time as diagnostic. Resource deferrals and empty eligible queues are valid.
    Track accepted work separately. Use local change events and periodic
    summaries. Avoid repeated terminal reads or unchanging status turns.
 

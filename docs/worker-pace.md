@@ -32,7 +32,8 @@ agent activity.
 
 An idle lane can fill its three ready slots with four fresh items per comparison.
 Intake checks the ten latest open issues per eligible repo for changes, skips
-assigned issues and linked closing PRs, and prioritizes invitations. Verify
+assigned issues, linked closing PRs and recent open same-repository PR references.
+A report can have older references, so check the full timeline before building. Verify
 other linked work and any restrictions on who may contribute yourself.
 A matching evidence version reuses the prior screen in `pace/jobs`. A screen gives
 advice only. Verify live ownership, discussion, duplicates, contribution policy,
@@ -113,3 +114,32 @@ Counts cover the review list, options outside review, and for team planning
 the leads examined before filling slots. A reviewed lead becomes eligible
 again when its issue changes. Both lanes check recent comments for claims
 before screening. Verify ownership live before starting work.
+
+
+## One heavy command at a time
+
+From the claimed canonical checkout, run builds, dependency installs, indexing,
+lint, benchmarks and test suites through the shared lock. For example,
+
+```sh
+python3 -B -m delivery.resources --cwd "$checkout" -- go test ./...
+```
+
+Use one foreground command per invocation. Do not background children or
+override the parallelism limits. The patch worker takes the same lock for its
+isolated checkout and tests. Give native agents source-only work and run their
+heavy checks through the owner. Unwrapped shells are outside this protection.
+Continue lightweight triage and review while the lock is busy.
+
+Review eligible owned scratch before starting below 25 GiB free. The guard
+blocks below 15 GiB and stops owned commands crossing that floor. On macOS a
+memory warning defers new work and critical pressure interrupts it. Other
+systems use disk and concurrency limits only. Keep logs outside the checkout.
+A cancelled run is incomplete even if some tests passed.
+
+Check campaign status before dispatch or recovery. Inspect health problems,
+pending intent, actual processes, logs and outstanding receipts. A running
+receipt without the lock means uncertain output. After verifying no surviving
+children, reconcile the local interruption under a valid claim with
+`python3 -B -m delivery.resources --reviewed "what was checked and preserved"`.
+This only acknowledges local build state. Reconcile public actions separately.

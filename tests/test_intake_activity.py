@@ -54,6 +54,13 @@ class ActivityTests(unittest.TestCase):
                      assignees=dict(totalCount=0), closedByPullRequestsReferences=dict(totalCount=0))
         self.assertTrue(lead("org/repo", issue)["invited"])
         self.assertIsNotNone(lead("org/repo", issue | dict(title="Linux kernel version parsing")))
+        source = dict(state="OPEN", repository=dict(nameWithOwner="Org/Repo"))
+        issue["timelineItems"] = dict(nodes=[dict(source=source)])
+        self.assertIsNone(lead("org/repo", issue))
+        source.update(state="CLOSED")
+        self.assertIsNotNone(lead("org/repo", issue))
+        source.update(state="OPEN", repository=dict(nameWithOwner="other/repo"))
+        self.assertIsNotNone(lead("org/repo", issue))
         for change in [dict(title="CUDA kernel"), dict(assignees=dict(totalCount=1)),
                        dict(closedByPullRequestsReferences=dict(totalCount=1)), dict(state="CLOSED"),
                        dict(comments=dict(nodes=[dict(bodyText="I’m working on this")]))]:

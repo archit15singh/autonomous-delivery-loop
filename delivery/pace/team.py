@@ -99,7 +99,7 @@ def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=(), *, s
                 skipped["out_of_scope"] += 1
                 continue
             repro = bool(re.search(r"(?i)reproduc|expected behavior|code sample|```", body))
-            priority = (url in qualified, qualified.get(url, 0), repro, lead["invited"], lead["maintainer"],
+            priority = (url in qualified, qualified.get(url, 0), lead["invited"], lead["maintainer"], repro,
                         "bug" in lead["labels"], history.get("reviewed_merges", 0) >= 2,
                         lead["updated"])
             role = "reproduction" if repro else "discovery"

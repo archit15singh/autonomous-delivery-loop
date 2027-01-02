@@ -40,6 +40,11 @@ def partition(focus, ledger, holds, proposals=None):
 
 def query(repos, shared=False, pages=None):
     extra = "bodyText authorAssociation comments(last:3){nodes{authorAssociation bodyText url}}" if shared else ""
+    if shared:
+        extra += """
+          timelineItems(last:5,itemTypes:[CROSS_REFERENCED_EVENT]){
+            nodes{... on CrossReferencedEvent{source{... on PullRequest{state repository{nameWithOwner}}}}}
+          }"""
     fields = []
     for index, repo in enumerate(repos):
         org, name = map(json.dumps, repo.split("/"))
@@ -101,6 +106,12 @@ def lead(repo, issue):
         return None
     if "comments" not in issue or out_of_scope(issue["title"], issue.get("bodyText", "")[:900]):
         return None
+    # A cross-reference need not use closing keywords. Full pagination stays in check-issue.
+    for event in issue.get("timelineItems", {}).get("nodes", []):
+        source = (event or {}).get("source") or {}
+        if (source.get("state") == "OPEN"
+                and (source.get("repository") or {}).get("nameWithOwner", "").casefold() == repo.casefold()):
+            return None
     labels = [item["name"].casefold() for item in issue["labels"]["nodes"]]
     comments = issue["comments"]["nodes"]
     title = issue["title"]

@@ -140,6 +140,41 @@ def age_seconds(timestamp):
         return None
 
 
+def held(path):
+    """Probe an existing lock without creating files during status."""
+    try:
+        with path.open("rb") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except FileNotFoundError:
+        return False
+    except BlockingIOError:
+        return True
+    return False
+
+
+def health(state, report):
+    pace = state / "pace"
+    lane, reporter = (held(pace / name) for name in ("lane.lock", "report.lock"))
+    busy = held(state / ".heavy.lock")
+    job = read(state / "heavy.json", {})
+    age = report["pace_age_seconds"]
+    problems = []
+    if report.get("unfinished") or report.get("warnings"):
+        problems.append("reconcile_receipts")
+    if not busy and job.get("status") in {"running", "interrupted"}:
+        problems.append("interrupted_build")
+    if any((pace / "jobs").glob("*.failed")) or (not lane and any((pace / "jobs").glob("*.running"))):
+        problems.append("reconcile_jobs")
+    if report["status"] == "running":
+        if not lane:
+            problems.append("missing_worker")
+        if not reporter or age is None or not 0 <= age <= 60:
+            problems.append("check_reporter")
+    elif lane or reporter or busy:
+        problems.append("verify_shutdown")
+    return dict(worker=lane, reporter=reporter, heavy=busy, problems=problems)
+
+
 def view(state, control):
     result = {k: v for k, v in control.items() if k not in ("run_id", "signal", "ticket", "authority")}
     result.update(state=str(state), host_status=host_status(control.get("owner")))
@@ -172,6 +207,7 @@ def view(state, control):
             result[key] = report[key]
     except (ValueError, OSError, KeyError, TypeError) as exc:
         result["warnings"] = [f"Cannot recover brief: {exc}"]
+    result["health"] = health(state, result)
     return result
 
 
