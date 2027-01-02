@@ -1,13 +1,16 @@
 """Read-only suggestions for the owner's native agents. No leases or publication."""
+from collections import Counter
 import json
 import re
 
-from delivery.intake_activity import partition
+from delivery.intake_activity import covered, out_of_scope, partition
 from delivery.portfolio import intake
 from delivery.upstream_brief import version
 
 
-def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=()):
+def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=(), *, skipped=None):
+    if skipped is None:
+        skipped = Counter()
     if slots < 1:
         raise ValueError("Provide the number of free agent slots")
     if brief["warnings"] or brief["unfinished"] or not data.get("portfolio"):
@@ -25,6 +28,7 @@ def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=()):
         if path.name.startswith("screen-") and path.suffix == ".done":
             screened.update(path.stem.split("-")[1:])
         if path.suffix == ".failed":
+            skipped["failed_job"] += 1
             return []
         if path.suffix not in {".ready", ".running", ".reserve"}:
             continue
@@ -43,8 +47,10 @@ def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=()):
     for row in candidates:
         repo = row["repo"].casefold()
         if repo in used or row["item"] not in brief["options"]:
+            skipped["busy_or_unavailable"] += 1
             continue
         if row["state"] == "refresh" and version([row["item"], row["evidence"]]) in screened:
+            skipped["already_screened"] += 1
             continue
         role = "implementation" if row["state"] in {"qualified", "implementation"} else "follow-up"
         assignments.append(dict(role=role, **row))
@@ -68,15 +74,15 @@ def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=()):
         for lead in (backlog or {}).get(repo, []):
             url = lead["issue"]
             key = version([url, lead["updated"]])
-            number = url.rsplit("/", 1)[-1]
-            if (key in done or url.casefold() in holds
-                    or re.search(rf"#{number}\b", ledger[repo].get("next_action", ""))):
-                # Existing coverage has an explicit wake condition. Check it separately.
+            if key in done:
+                skipped["reviewed_lead"] += 1
+                continue
+            if url.casefold() in holds or covered(url, ledger[repo]):
+                skipped["held_or_covered"] += 1
                 continue
             body = lead.get("body", "")
-            if re.search(r"(?i)\b(cuda|gpus?|ptx|nccl|rocm|device-side|simt|tensor cores?)\b", lead.get("title", "") + " " + body):
-                continue
-            if re.search(r"(?i)\b(license|licensing)\b", lead.get("title", "")):
+            if out_of_scope(lead.get("title", ""), body):
+                skipped["out_of_scope"] += 1
                 continue
             repro = bool(re.search(r"(?i)reproduc|expected behavior|code sample|```", body))
             priority = (url in qualified, repro, lead["invited"], lead["maintainer"],
@@ -88,6 +94,7 @@ def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=()):
     for _, task in sorted(pool, key=lambda pair: pair[0], reverse=True):
         repo = task["repo"].casefold()
         if repo in used:
+            skipped["busy"] += 1
             continue
         assignments.append(task)
         used.add(repo)

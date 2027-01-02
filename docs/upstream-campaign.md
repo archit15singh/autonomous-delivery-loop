@@ -217,3 +217,10 @@ the verified `base` SHA. For a new PR, also supply the reviewed `title` and
 `body_file`. The adapter rechecks the base, confirms the destination branch,
 pushes without force, and reads back the exact published head. Existing PRs
 use their existing head branch and must fast-forward.
+
+Before pushing, the adapter checks author and committer identities on every
+commit in the verified base-to-candidate range, even when HEAD points elsewhere.
+Set the applicable project requirements under `publish.contributor`, for
+example `{"dco": true, "require_signature": true, "public_email": true}`.
+These optional flags reject missing sign-offs, untrusted or missing signatures,
+and GitHub noreply addresses respectively. ADL never signs on your behalf.

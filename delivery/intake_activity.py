@@ -74,12 +74,24 @@ def changes(repos, ledger, response):
     return result
 
 
+def covered(issue, coverage):
+    number = issue.rsplit("/", 1)[-1]
+    return bool(re.search(rf"#{number}\b", coverage.get("next_action", "")))
+
+
+def out_of_scope(title, body):
+    return bool(re.search(r"(?i)\b(cuda|gpus?|ptx|nccl|rocm|device-side|simt|tensor cores?)\b", title + " " + body)
+                or re.search(r"(?i)\b(license|licensing)\b", title))
+
+
 def lead(repo, issue):
     """Only dispatch concrete, apparently unclaimed reports. Owner verifies live."""
     url = issue.get("url", "")
     if (issue.get("state") != "OPEN" or not re.fullmatch(re.escape(f"https://github.com/{repo}/issues/") + r"[1-9]\d*", url)
             or issue.get("assignees", {}).get("totalCount") != 0
             or issue.get("closedByPullRequestsReferences", {}).get("totalCount") != 0):
+        return None
+    if "comments" not in issue or out_of_scope(issue["title"], issue.get("bodyText", "")[:900]):
         return None
     labels = [item["name"].casefold() for item in issue["labels"]["nodes"]]
     comments = issue["comments"]["nodes"]
@@ -118,10 +130,6 @@ def fetch(repos, ledger, backlog=None):
                 for i, repo in enumerate(batch):
                     issues = response["data"][f"r{i}"]["recent"]["nodes"]
                     backlog[repo] = [row for issue in issues if (row := lead(repo, issue))]
-                    # Keep the activity cursor and CLI evidence independent of team-only fields.
-                    for issue in activity[repo].get("recent", []):
-                        for key in ("bodyText", "authorAssociation", "comments"):
-                            issue.pop(key, None)
     return activity
 
 
@@ -161,6 +169,11 @@ def main():
             record(args.state / "pace" / "leads.json",
                    dict(claim=claim, at=datetime.now(timezone.utc).isoformat(), repos=backlog))
             groups["screen"] = screen(args.state, control, activity)
+        # Keep comment bodies out of CLI output after both lanes have screened them.
+        for delta in activity.values():
+            for issue in delta.get("recent", []):
+                for key in ("bodyText", "authorAssociation", "comments"):
+                    issue.pop(key, None)
     print(json.dumps(dict(**groups, activity=activity), indent=2))
 
 

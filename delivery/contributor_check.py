@@ -4,14 +4,14 @@ from pathlib import Path
 import subprocess
 
 
-def inspect_commits(repo, base, *, require_signature=False, dco=False, public_email=False):
+def inspect_commits(repo, base, *, candidate="HEAD", require_signature=False, dco=False, public_email=False):
     def git(*args):
         return subprocess.check_output(
             ["git", *args], cwd=repo, text=True, stderr=subprocess.DEVNULL
         ).rstrip("\n")
 
     base = git("rev-parse", "--verify", "--end-of-options", base + "^{commit}")
-    head = git("rev-parse", "--verify", "HEAD")
+    head = git("rev-parse", "--verify", "--end-of-options", candidate + "^{commit}")
     # A stale or incomplete range can hide commits. Require the actual fork point.
     git("merge-base", "--is-ancestor", base, head)
     commits = git("rev-list", f"{base}..{head}").splitlines()

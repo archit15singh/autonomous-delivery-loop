@@ -44,7 +44,8 @@ class CampaignPublishTests(unittest.TestCase):
         self.enterContext(patch.object(publish, "gh_json", side_effect=[
             {"login": "me"}, {"author": {"login": "me"}}, {"permissions": {"push": True}}]))
 
-    def test_lost_response_never_repeats_push(self):
+    @patch("delivery.upstream_loop.inspect_commits", return_value=("c"*40, 1, []))
+    def test_lost_response_never_repeats_push(self, check):
         with patch("delivery.upstream_loop.gh_json", side_effect=[
             {"sha": "b"*40}, {"state":"open", "draft":False, "head":{
                 "sha":"a"*40, "repo":{"full_name":"me/repo"}, "ref":"fix"}, "base":{"ref":"main"}},
@@ -54,6 +55,7 @@ class CampaignPublishTests(unittest.TestCase):
                 publish.apply(self.state, self.key)
             with self.assertRaises(ValueError):
                 publish.apply(self.state, self.key)
+            check.assert_called_once_with(str(self.state), "b"*40, candidate="c"*40)
             self.assertEqual(sum(call.args[0][:2] == ["git", "push"] for call in run.call_args_list), 1)
         history = read(self.state / RECEIPT_FILE, {})
         self.assertEqual(sum("result" not in r for r in history.values()), 1)

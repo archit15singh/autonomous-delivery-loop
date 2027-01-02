@@ -1,5 +1,6 @@
 """Select fresh local evidence and feed the existing serial worker."""
 import argparse
+from collections import Counter
 from datetime import datetime, timezone
 import json
 import subprocess
@@ -8,6 +9,7 @@ from pathlib import Path
 
 from delivery.adl_worker import target
 from delivery.campaign import active, owner_guard
+from delivery.intake_activity import covered, lead
 from delivery.revisions import FULL_REVISION
 from delivery.upstream_brief import build, load, version
 from .batch import submit
@@ -15,10 +17,28 @@ from .batch import submit
 STATES = ("changes_requested", "implementation", "qualified", "ci_failed", "refresh")
 
 
-def shortlist(data, brief, activity=None):
+def wake(brief, skipped, refresh=False):
+    if brief["unfinished"] or skipped["failed_job"]:
+        return "Reconcile unfinished actions or failed jobs."
+    if brief["warnings"]:
+        return "Resolve brief warnings and refresh the queue."
+    if brief["last"] and not brief["last"].get("result"):
+        return "Resume the pending owner choice."
+    if refresh:
+        return "Refresh intake for this claim."
+    return "Recheck after new issue activity, PR feedback or a coverage change."
+
+
+def shortlist(data, brief, activity=None, *, skipped=None):
     """Rank for investigation only. Never infer permission to edit or publish."""
+    if skipped is None:
+        skipped = Counter()
     if brief["warnings"] or brief["unfinished"]:
+        skipped["blocked_brief"] += 1
         return []
+    outside = set(brief.get("options", [])) - set(brief["review"]) - {"intake"}
+    if outside:
+        skipped["outside_review"] += len(outside)
     last = brief["last"] or {}
     current = last.get("choice") if not last.get("result") else None
     repos = {p["url"]: p["repository"] for p in data["queue"]["pull_requests"]}
@@ -29,38 +49,48 @@ def shortlist(data, brief, activity=None):
     for key in brief["review"]:
         item = brief["items"][key]
         repo = repos.get(key)
-        if (not repo or repo == repos.get(current) or item["owner"] != "contributor"
-                or item.get("held") or item["state"] not in STATES
-                or item.get("feedback_status") or key in brief["decisions"]
-                or "workflow_approval" in item.get("gates", [])):
-            continue
-        if key.startswith("https:") and "gates" not in item:
-            continue
-        rows.append(dict(repo=repo, item=key, state=item["state"], evidence=brief["versions"][key],
-                         head=item.get("head"), context=(item.get("context") or "")[:180],
-                         feedback=item.get("feedback", [])[-2:]))
+        if not repo or repo == repos.get(current):
+            skipped["unknown_or_busy"] += 1
+        elif item["owner"] != "contributor":
+            skipped["other_owner"] += 1
+        elif item["state"] not in STATES:
+            skipped["state_" + item["state"]] += 1
+        elif (item.get("held") or item.get("feedback_status") or key in brief["decisions"]
+              or "workflow_approval" in item.get("gates", [])
+              or (key.startswith("https:") and "gates" not in item)):
+            skipped["held_or_gated"] += 1
+        else:
+            rows.append(dict(repo=repo, item=key, state=item["state"], evidence=brief["versions"][key],
+                             head=item.get("head"), context=(item.get("context") or "")[:180],
+                             feedback=item.get("feedback", [])[-2:]))
     for repo, delta in (activity or {}).items():
-        for issue in delta.get("recent", [delta.get("issues") or {}]):
-            if (repo == repos.get(current) or issue.get("state") != "OPEN"
-                    or issue.get("assignees", {}).get("totalCount") != 0
-                    or issue.get("closedByPullRequestsReferences", {}).get("totalCount", 0)
-                    or not issue.get("url", "").startswith(f"https://github.com/{repo}/issues/")):
+        for issue in delta.get("recent", []):
+            report = lead(repo, issue)
+            if repo == repos.get(current) or not report:
+                skipped["busy_or_ineligible"] += 1
                 continue
-            labels = [label["name"] for label in issue.get("labels", {}).get("nodes", [])]
-            rows.append(dict(repo=repo, item=issue["url"], state="screen", evidence=version(issue),
-                             context=issue["title"][:180], labels=labels))
+            evidence = {k: v for k, v in issue.items() if k not in ("bodyText", "authorAssociation", "comments")}
+            rows.append(dict(repo=repo, item=report["issue"], state="screen", evidence=version(evidence),
+                             context=report["title"], labels=report["labels"]))
     result = []
     for row in rows:
         repo = row["repo"]
         coverage = data.get("coverage", {}).get(repo, {})
         profile = data.get("portfolio", {}).get("repositories", {}).get(repo, {})
-        if (repo not in brief["scope"] or coverage.get("publication_gate")
-                or coverage.get("next_owner") != "ADL"
-                or profile.get("lane") != "discovery"
-                or {repo.lower(), repo.split("/")[0].lower(), row["item"].lower()} & set(brief["holds"])):
+        if coverage.get("publication_gate"):
+            skipped["publication_gate"] += 1
             continue
-        if row["state"] == "screen" and (coverage.get("open_prs") or coverage.get("verified_window_merges")
+        if coverage.get("next_owner") != "ADL":
+            skipped["coverage_other_owner"] += 1
+            continue
+        if (repo not in brief["scope"] or profile.get("lane") != "discovery"
+                or {repo.lower(), repo.split("/")[0].lower(), row["item"].lower()} & set(brief["holds"])):
+            skipped["scope_lane_or_hold"] += 1
+            continue
+        if row["state"] == "screen" and (covered(row["item"], coverage)
+                or coverage.get("open_prs") or coverage.get("verified_window_merges")
                 or repo in brief.get("portfolio", {}).get("cooldown", [])):
+            skipped["covered_or_cooldown"] += 1
             continue
         if row["state"] != "screen":
             row["next_action"] = str(coverage.get("next_action", ""))[:200]
@@ -139,6 +169,7 @@ def main():
     patch.add_argument("--allow", action="append", required=True)
     args = parser.parse_args()
     state = active()
+    skipped = Counter()
     if args.action == "team":
         from .team import plan
         from delivery.run_state import record
@@ -159,10 +190,12 @@ def main():
                     raise ValueError("Use discovery evidence keys")
                 done.update(args.done)
                 record(retired, sorted(done))
-            rows = plan(data, brief, pace / "jobs", shortlist(data, brief), args.slots * 2,
-                        args.busy, snapshot["repos"] if fresh else {}, done)
+            candidates = shortlist(data, brief, skipped=skipped)
+            rows = plan(data, brief, pace / "jobs", candidates, args.slots * 2,
+                        args.busy, snapshot["repos"] if fresh else {}, done, skipped=skipped)
             print(json.dumps(dict(claimed_at=control["claimed_at"], observed_at=brief["observed_at"],
                                   warnings=brief["warnings"], unfinished=brief["unfinished"],
+                                  skipped=skipped, next_wake=None if rows else wake(brief, skipped, not fresh),
                                   refresh_intake=not fresh, assignments=rows[:args.slots],
                                   standby=rows[args.slots:])))
         return
@@ -171,7 +204,7 @@ def main():
         return
     data = load(state)
     brief = build(data, datetime.now(timezone.utc))
-    rows = shortlist(data, brief)
+    rows = shortlist(data, brief, skipped=skipped)
     jobs = state / "pace/jobs"
     done = sorted(jobs.glob("*.out"), key=lambda p: p.stat().st_mtime, reverse=True)
     screened = {key: p.name for p in jobs.glob("screen-*.out") for key in p.stem.split("-")[1:]}
@@ -182,6 +215,7 @@ def main():
         portfolio[group] = [{k: row[k] for k in ("repository", "issue", "score", "estimated_minutes")
                              if k in row} for row in portfolio.get(group, [])]
     print(json.dumps(dict(warnings=brief["warnings"], unfinished=brief["unfinished"],
+                          skipped=skipped, next_wake=None if rows else wake(brief, skipped),
                           pending=brief["last"], candidates=rows[:5], count=len(rows),
                           latest=[p.name for p in done[:5]],
                           queued=sorted(p.name for p in jobs.iterdir()

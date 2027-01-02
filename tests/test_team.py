@@ -113,3 +113,15 @@ class TeamTests(TestCase):
             self.brief[key] = []
         (self.jobs/"old.failed").touch()
         self.assertEqual(self.next_tasks(), [])
+
+    def test_retired_leads_explain_idle_slots(self):
+        from collections import Counter
+        from delivery.pace.flow import wake
+
+        done = {version([lead["issue"], lead["updated"]]) for rows in self.backlog.values() for lead in rows}
+        skipped = Counter()
+        self.assertEqual(plan(self.data, self.brief, self.jobs, [], 6, [], self.backlog, done,
+                              skipped=skipped), [])
+        self.assertEqual(skipped, {"reviewed_lead": 6})
+        self.assertIn("new issue", wake(self.brief, skipped))
+        self.assertIn("Refresh intake", wake(self.brief, skipped, True))
