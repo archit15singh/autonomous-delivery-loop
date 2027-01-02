@@ -67,6 +67,8 @@ def register(commands):
     ci.add_argument("--file", type=Path, help="one GitHub PR URL per line")
     ci.add_argument("--output", type=Path, default=Path("-"))
     ci.add_argument("--review", action="store_true", help="include reviews, unresolved threads, and merge state")
+    ci.add_argument("--discussion", action="store_true",
+                    help="include --review plus fresh PR description, comments and review replies")
     ci.add_argument("--previous", type=Path, help="reuse recent immutable merge observations from this board")
     ci.add_argument("--runs", type=Path, help="compare current revisions with the local factory run index")
     ci.add_argument("--ledger", type=Path, help="record proposed follow-up actions in a local SQLite ledger")
@@ -202,7 +204,7 @@ def prepare_command(args, parser):
 
 
 def ci_command(args, parser):
-    if args.ledger and not args.review:
+    if args.ledger and not (args.review or args.discussion):
         parser.error("--ledger requires --review")
     urls = args.urls
     try:
@@ -210,7 +212,7 @@ def ci_command(args, parser):
             urls += [line.strip() for line in args.file.read_text().splitlines() if line.strip()]
         scan = time.time_ns()
         previous = json.loads(args.previous.read_text()) if args.previous and args.previous.is_file() else []
-        records = inspect_prs(urls, review=args.review, previous=previous)
+        records = inspect_prs(urls, review=args.review, previous=previous, discussion=args.discussion)
         if args.runs:
             attach_local_replay(records, indexed_runs(args.runs))
         if args.ledger:

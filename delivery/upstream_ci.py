@@ -136,7 +136,48 @@ def review_action(record, pr, unresolved):
     return "inspect_merge_gate"
 
 
-def inspect_reviews(repo, number, pr, record):
+def inspect_discussion(repo, number, pr):
+    """Read every page of public conversation, reviews, and inline replies."""
+    sources = (
+        ("conversation", f"issues/{number}/comments"),
+        ("review", f"pulls/{number}/reviews"),
+        ("inline", f"pulls/{number}/comments"),
+    )
+    entries = []
+    counts = {}
+    for kind, endpoint in sources:
+        pages = gh_json("api", "--paginate", "--slurp", f"repos/{repo}/{endpoint}?per_page=100")
+        if not pages or any(not isinstance(page, list) for page in pages):
+            raise ValueError(f"incomplete PR {kind} pagination")
+        counts[kind] = 0
+        for page in pages:
+            for item in page:
+                if kind == "review" and item["state"] == "PENDING":
+                    continue
+                timestamp = item.get("submitted_at") if kind == "review" else item["created_at"]
+                entries.append({
+                    "kind": kind, "id": item["id"], "url": item["html_url"],
+                    "body": item["body"] or "", "created_at": timestamp,
+                    "updated_at": item.get("updated_at"),
+                    "login": (item.get("user") or {}).get("login"),
+                    "association": item.get("author_association"),
+                    "state": item.get("state"), "head": item.get("commit_id"),
+                    "path": item.get("path"), "line": item.get("line"),
+                    "in_reply_to_id": item.get("in_reply_to_id"),
+                    "review_id": item.get("pull_request_review_id"),
+                })
+                counts[kind] += 1
+
+    # A new review, comment or push can change the next action during pagination.
+    fields = ("headRefOid", "baseRefOid", "state", "reviewDecision", "updatedAt")
+    current = gh_json("pr", "view", str(number), "--repo", repo, "--json", ",".join(fields))
+    if any(current[key] != pr[key] for key in fields):
+        raise ValueError("PR changed during discussion lookup; scan again")
+    entries.sort(key=lambda item: (item["created_at"] or "", item["kind"], item["id"]))
+    return {"description": pr.get("body"), "counts": counts, "entries": entries}
+
+
+def inspect_reviews(repo, number, pr, record, *, full=False):
     owner, name = repo.split("/")
     pages = gh_json("api", "graphql", "--paginate", "--slurp",
                     "-f", f"query={REVIEW_QUERY}", "-f", f"owner={owner}",
@@ -160,11 +201,12 @@ def inspect_reviews(repo, number, pr, record):
     threads = []
     for snapshot in snapshots:
         for thread in snapshot["reviewThreads"]["nodes"]:
-            if thread["isResolved"]:
+            if thread["isResolved"] and not full:
                 continue
             nodes = thread["comments"]["nodes"]
             comment = nodes[0] if nodes else {}
             threads.append({"url": comment.get("url"), "outdated": thread["isOutdated"],
+                            **({"resolved": thread["isResolved"]} if full else {}),
                             "participant": review_participant(comment, pr_author),
                             "association": comment.get("authorAssociation")})
     discussion = [
@@ -174,18 +216,23 @@ def inspect_reviews(repo, number, pr, record):
         if (not item["isMinimized"] and item["authorAssociation"] in REPO_AFFILIATION
             and review_participant(item, pr_author) == "human")
     ]
+    unresolved = [t for t in threads if not t.get("resolved")]
     return {"decision": pr["reviewDecision"], "merge_state": pr["mergeStateStatus"],
             "base_tip": ((first.get("baseRef") or {}).get("target") or {}).get("oid"),
-            "mergeable": pr["mergeable"], "reviews": reviews, "unresolved_threads": threads,
+            "mergeable": pr["mergeable"], "reviews": reviews, "unresolved_threads": unresolved,
+            **({"threads": threads, "discussion": inspect_discussion(repo, number, pr)} if full else {}),
             "recent_affiliated_comments": discussion,
-            "action": review_action(record, pr, threads)}
+            "action": review_action(record, pr, unresolved)}
 
 
-def inspect_pr(url, repo, number, *, review=False):
+def inspect_pr(url, repo, number, *, review=False, discussion=False):
+    review = review or discussion
     fields = "headRefOid,headRefName,headRepository,baseRefOid,state,isDraft,statusCheckRollup"
     if review:
         fields += ",reviewDecision,mergeStateStatus,mergeable,mergedAt,baseRefName,closingIssuesReferences"
         fields += ",mergedBy,mergeCommit,title,createdAt,updatedAt"
+    if discussion:
+        fields += ",body"
     pr = gh_json("pr", "view", str(number), "--repo", repo, "--json", fields)
     record = {"url": url, "head": pr["headRefOid"], "base": pr["baseRefOid"],
               "state": pr["state"], "draft": pr["isDraft"]}
@@ -201,6 +248,11 @@ def inspect_pr(url, repo, number, *, review=False):
             if pr["state"] == "MERGED":
                 record.update(merged_by=(pr["mergedBy"] or {}).get("login"),
                               merge_commit=(pr["mergeCommit"] or {}).get("oid"))
+        if discussion:
+            try:
+                record["review"] = {"action": "closed", "discussion": inspect_discussion(repo, number, pr)}
+            except LOOKUP_ERRORS as exc:
+                record["review"] = {"action": "lookup_failed", "error": str(exc)}
         return {**record, "action": "closed", "signals": []}
     if not FULL_REVISION.fullmatch(record["head"]):
         raise ValueError("GitHub did not return a full PR head")
@@ -212,13 +264,13 @@ def inspect_pr(url, repo, number, *, review=False):
     record.update(action=next_action(signals), signals=signals)
     if review:
         try:
-            record["review"] = inspect_reviews(repo, number, pr, record)
+            record["review"] = inspect_reviews(repo, number, pr, record, full=discussion)
         except LOOKUP_ERRORS as exc:
             record["review"] = {"action": "lookup_failed", "error": str(exc)}
     return record
 
 
-def inspect_prs(urls, *, review=False, previous=()):
+def inspect_prs(urls, *, review=False, previous=(), discussion=False):
     now = clock.datetime.now(clock.timezone.utc)
     merged = {}
     for row in previous:
@@ -244,10 +296,10 @@ def inspect_prs(urls, *, review=False, previous=()):
         raise ValueError("provide at least one GitHub pull request URL")
 
     def inspect(target):
-        if target[0] in merged:
+        if not discussion and target[0] in merged:
             return {**merged[target[0]], "observation": "cached_merge"}
         try:
-            row = inspect_pr(*target, review=review)
+            row = inspect_pr(*target, review=review, discussion=discussion)
             if previous or row["state"] == "MERGED":
                 row["observed_at"] = now.isoformat()
             return row

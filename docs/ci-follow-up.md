@@ -8,6 +8,13 @@ python3 -m delivery upstream-ci --review --file .adl/upstream-ci/prs.txt \
   --runs .adl/factory-runs --output .adl/upstream-ci/current.json
 ```
 
+For an individual handoff, run `python3 -m delivery upstream-ci --discussion PR_URL`.
+This includes the review scan and bypasses the merge cache. Read the description
+and chronological `review.discussion.entries` for conversation comments, submitted
+reviews and inline replies. Use `review.threads` to distinguish resolved and
+outdated threads. If a lookup fails or the PR changes, refresh before acting.
+Keep routine roster scans on `--review` to avoid downloading every discussion.
+
 The command uses the authenticated GitHub CLI. It checks the PR rollup and the latest pull-request workflow runs for the same fork, branch, and head SHA. Actions workflows awaiting approval can be absent from the rollup. The JSON includes the current base and head, draft status, individual check results, and links. Exit 1 means a lookup failed. Read each record's action to determine the CI disposition.
 
 Pass `--runs` to include local replay evidence alongside CI and review. Once a PR exists, provide `--runs` and `--pr` to `upstream-prepare` so the indexed replay binds to that PR. The scan compares the current GitHub head and base with the indexed revisions for each open PR.

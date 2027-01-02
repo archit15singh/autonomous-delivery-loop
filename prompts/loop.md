@@ -90,6 +90,14 @@ A pause or lost claim ends your authority immediately.
    Apply [contributor checks](../.agents/skills/adl/references/contributor-checks.md)
    before the first commit, each push and any contact. Save identity outcomes
    and scoped communication preferences with source links in coverage.json.
+   Before a push, verify the PR fork point and run
+   `python3 -B -m delivery.contributor_check "$checkout" "$fork_point"`
+   from ADL. Add `--require-signature` for signed contributions, `--dco`
+   for required author sign-offs and `--public-email` for projects rejecting
+   GitHub noreply. Check the reported head matches the proposed push.
+   Resolve failures before publishing. Preserve other authors and review
+   exceptions individually. Verify CLA status separately with the provider.
+   Never infer consent from a signature or add an unapproved sign-off.
    Before waiting on a long build, checkpoint its revision, log path,
    job handle, expected completion signal and any cleanup or restoration due.
    For CUDA-only ML tests, check free quota and the GPU guide before submission.
