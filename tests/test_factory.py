@@ -8,7 +8,8 @@ import unittest
 from delivery.factory_benchmark import dataset, promotion
 from delivery.factory_evidence import analysis_observation, compare_failures, self_check
 from delivery.factory_publish import merge_preview
-from delivery.factory_workflow import intake, workflow
+from delivery.factory_workflow import workflow
+from delivery.work_intake import intake
 from delivery.impact import ImpactPolicy
 
 

@@ -102,6 +102,17 @@ def run_named(workspace, check, timeout, log):
     return {**result, "name": check["name"], "command": check["command"]}
 
 
+def validate_expectations(timeout, before, after):
+    if type(timeout) is not int or timeout < 1:
+        raise ValueError("timeout_seconds must be positive")
+    if (
+        type(before["exit"]) is not int or before["exit"] < 1
+        or type(after["exit"]) is not int or after["exit"] != 0
+        or any(not isinstance(item["contains"], str) or not item["contains"] for item in (before, after))
+    ):
+        raise ValueError("supply a failing base exit, a successful candidate exit, and both output signals")
+
+
 def replay(repo, contract_file, output, *, require_readiness=False, realm_template=None):
     raw_contract = contract_file.read_bytes()
     contract = json.loads(raw_contract)
@@ -146,14 +157,7 @@ def replay(repo, contract_file, output, *, require_readiness=False, realm_templa
         checks = ({**setup, "command": bind(setup["command"])},
                   [{**control, "command": bind(control["command"])} for control in controls],
                   {**suite, "command": bind(suite["command"])})
-    if type(timeout) is not int or timeout < 1:
-        raise ValueError("timeout_seconds must be positive")
-    if (
-        type(before["exit"]) is not int or before["exit"] < 1
-        or type(after["exit"]) is not int or after["exit"] != 0
-        or any(not isinstance(item["contains"], str) or not item["contains"] for item in (before, after))
-    ):
-        raise ValueError("supply a failing base exit, a successful candidate exit, and both output signals")
+    validate_expectations(timeout, before, after)
 
     repo = repo.resolve()
     changed = check_candidate(candidate, base, allowed, cwd=repo)

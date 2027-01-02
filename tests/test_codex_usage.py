@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -181,7 +182,7 @@ class CodexUsageTest(unittest.TestCase):
     def ledger(self, parent, child=None, *, child_path=None):
         self.env = {"CODEX_HOME": str(self.folder)}
         self.db = self.folder / "state_5.sqlite"
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT)")
             db.execute("CREATE TABLE thread_spawn_edges (parent_thread_id TEXT, child_thread_id TEXT, status TEXT)")
             db.execute("INSERT INTO threads VALUES (?, ?)", ("root", str(parent)))
@@ -238,7 +239,7 @@ class CodexUsageTest(unittest.TestCase):
         self.assertIn("session_identity_mismatch", capture_sessions(events, self.env)["signals"])
         self.assertIsNone(summarize([events])["totals"])
 
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("UPDATE threads SET rollout_path=? WHERE id='child'", (str(child),))
         self.assertEqual(capture_sessions(events, self.env)["status"], "complete")
         copy = self.write("copy.jsonl", started("root"), completed(output=20))
@@ -281,7 +282,7 @@ class CodexUsageTest(unittest.TestCase):
         self.assertIsNone(report["totals"])
 
         child = self.native("child", parent="root", null_usage=True)
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("INSERT INTO threads VALUES ('child', ?)", (str(child),))
             db.execute("INSERT INTO thread_spawn_edges VALUES ('root', 'child', 'open')")
         capture_sessions(events, self.env)
@@ -297,7 +298,7 @@ class CodexUsageTest(unittest.TestCase):
         self.write("exec.sessions.json", {"version": 1, "status": "complete"})
         self.assertIn("invalid_session_capture", summarize([events])["signals"])
         self.ledger(self.native("root"))
-        with sqlite3.connect(self.db) as db:
+        with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("ALTER TABLE thread_spawn_edges RENAME COLUMN status TO edge_state")
         self.assertIn("unavailable_session_ledger", capture_sessions(events, self.env)["signals"])
         self.assertIsNone(summarize([events])["totals"])

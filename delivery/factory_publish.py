@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
-from .revisions import FULL_REVISION, check_candidate, git
+from .revisions import FULL_REVISION, check_candidate
 from .github import OWNER_REPO
 from .upstream_actions import ActionLedger
 from .trusted_policy import CONTRACTS, contract_at, remote_ref, verify_signature

@@ -24,21 +24,26 @@ def native_counts(value):
     return counts
 
 
+def session_metadata(first, thread_id, parent_id):
+    meta = first.get("payload")
+    if first.get("type") != "session_meta" or not isinstance(meta, dict):
+        raise ValueError("invalid_session_meta")
+    if meta.get("id") != thread_id or meta.get("parent_thread_id") != parent_id:
+        raise ValueError("session_identity_mismatch")
+    if parent_id is not None:
+        source = meta.get("source")
+        spawn = source.get("subagent") if isinstance(source, dict) else None
+        spawn = spawn.get("thread_spawn") if isinstance(spawn, dict) else None
+        if not isinstance(spawn, dict) or spawn.get("parent_thread_id") != parent_id:
+            raise ValueError("session_identity_mismatch")
+    return meta
+
+
 def native_session(path, thread_id, parent_id):
     """Read only accounting fields from an exact, identity-checked rollout."""
     with Path(path).open(encoding="utf-8") as stream:
         first = json.loads(next(stream, "{}"))
-        meta = first.get("payload")
-        if first.get("type") != "session_meta" or not isinstance(meta, dict):
-            raise ValueError("invalid_session_meta")
-        if meta.get("id") != thread_id or meta.get("parent_thread_id") != parent_id:
-            raise ValueError("session_identity_mismatch")
-        if parent_id is not None:
-            source = meta.get("source")
-            spawn = source.get("subagent") if isinstance(source, dict) else None
-            spawn = spawn.get("thread_spawn") if isinstance(spawn, dict) else None
-            if not isinstance(spawn, dict) or spawn.get("parent_thread_id") != parent_id:
-                raise ValueError("session_identity_mismatch")
+        meta = session_metadata(first, thread_id, parent_id)
 
         active = None
         turns = 0

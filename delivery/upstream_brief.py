@@ -10,7 +10,7 @@ from pathlib import Path
 from shutil import disk_usage
 
 from .portfolio import CONFIG, intake, tier_sizes
-from .upstream_holds import STANDING_PR_HOLD, hold_keys
+from .upstream_holds import hold_keys
 from .upstream_next import project, read, select_next, write
 from .upstream_receipts import RECEIPT_FILE, unfinished_attempt
 
@@ -154,7 +154,7 @@ def build(data, now, since=None):
     observed = board["observed_at"]
     warnings = scan_warnings(data, now, start, cutoff, scope)
     cached_merges = None if warnings else data["queue-scan-health"].get("cached_merges")
-    holds = hold_keys(data["engagement-holds"] or []) | {STANDING_PR_HOLD.casefold()}
+    holds = hold_keys(data["engagement-holds"] or [])
     managed = data.get("managed", False)
     report = project({**board, "focus": focus}, data["proposals"] or {}, data["next-steps"] or {},
                      now.isoformat(), holds, data["next-step-deferrals"], managed=managed)

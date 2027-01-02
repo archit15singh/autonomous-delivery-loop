@@ -15,7 +15,7 @@ from .responsiveness import response_history
 from .github import LOOKUP_ERRORS, PR_URL, gh_json
 from .upstream_ci import REPO_AFFILIATION, SERVICE_REVIEWERS, inspect_pr
 from .upstream_cutoff import search
-from .upstream_holds import STANDING_PR_HOLD, hold_keys
+from .upstream_holds import hold_keys
 from .upstream_next import read, write
 from .upstream_reviewers import pr_discussion
 
@@ -145,7 +145,7 @@ def build_report(state, focus, now):
                     if row["state"] == "OPEN"}
     steps = {row["id"].casefold(): row for row in read(state / "next-steps.json", {}).get("items", [])
              if row["kind"] == "pull_request"}
-    holds = hold_keys(read(state / "engagement-holds.json", [])) | {STANDING_PR_HOLD.casefold()}
+    holds = hold_keys(read(state / "engagement-holds.json", []))
     targets = {**discovered, **{key: row["url"] for key, row in rows.items()}}
     previous = read(state / "merge-paths.json", {})
     seen = previous.get("feedback_versions", {})

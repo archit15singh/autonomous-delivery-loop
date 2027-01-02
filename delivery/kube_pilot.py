@@ -219,6 +219,16 @@ def owned_cluster(config, context):
     return kube
 
 
+def validate_images(context, revision, image, rollback_revision):
+    if not FULL_REVISION.fullmatch(revision or ""):
+        raise ValueError("provide the full candidate revision")
+    local = context.startswith("kind-adl-") and image == f"adl-kube:{revision}"
+    if not local and not DIGEST.fullmatch(image or ""):
+        raise ValueError("provide an immutable image digest or use an owned kind pilot cluster")
+    if rollback_revision and (not FULL_REVISION.fullmatch(rollback_revision) or rollback_revision == revision):
+        raise ValueError("select a different full revision for the disposable rollback rehearsal")
+
+
 def run(config, context, state, revision=None, image=None, *, retry=False, cleanup_only=False,
         rollback_revision=None, product=None):
     if product:
@@ -240,19 +250,12 @@ def run(config, context, state, revision=None, image=None, *, retry=False, clean
                 raise ValueError("cleanup must use the original Kubernetes context")
             if receipt["cleanup"]["status"] == "confirmed":
                 return receipt
-        if cleanup_only:
             receipt["cleanup"] = cleanup(owned_cluster(config, context), receipt)
             record(path, receipt)
             return receipt
         if path.exists():
             raise ValueError("use a new state directory or reconcile the existing run")
-        if not FULL_REVISION.fullmatch(revision or ""):
-            raise ValueError("provide the full candidate revision")
-        local = context.startswith("kind-adl-") and image == f"adl-kube:{revision}"
-        if not local and not DIGEST.fullmatch(image or ""):
-            raise ValueError("provide an immutable image digest or use an owned kind pilot cluster")
-        if rollback_revision and (not FULL_REVISION.fullmatch(rollback_revision) or rollback_revision == revision):
-            raise ValueError("select a different full revision for the disposable rollback rehearsal")
+        validate_images(context, revision, image, rollback_revision)
         policy = running_definition(ROOT)
         contract = product.contract if product else Contract.read(CONTRACT)
         ns = f"adl-run-{uuid4().hex[:16]}"

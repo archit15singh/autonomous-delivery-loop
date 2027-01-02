@@ -1,6 +1,5 @@
 """Bounded, ordered HTTP and store checks from a reviewed product contract."""
 from dataclasses import dataclass
-import json
 import re
 import time
 from urllib.parse import urlsplit

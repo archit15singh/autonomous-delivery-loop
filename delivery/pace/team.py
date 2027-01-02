@@ -9,20 +9,14 @@ from delivery.portfolio import intake
 from delivery.upstream_brief import version
 
 
-def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=(), *, skipped=None, available=None):
-    if skipped is None:
-        skipped = Counter()
-    if slots < 1:
-        raise ValueError("Provide the number of free agent slots")
-    if brief["warnings"] or brief["unfinished"] or not data.get("portfolio"):
-        return []
+def job_state(data, brief, jobs, busy, skipped):
     used = {repo.casefold() for repo in busy}
     repos = {p["url"]: p["repository"] for p in data["queue"]["pull_requests"]}
     repos.update({key: p["repository"] for key, p in data["proposals"].items()})
     last = brief["last"]
     if last and not last.get("result") and last["choice"] != "intake":
         if last["choice"] not in repos:
-            return []
+            return None
         used.add(repos[last["choice"]].casefold())
     screened = set()
     for path in jobs.iterdir():
@@ -30,7 +24,7 @@ def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=(), *, s
             screened.update(path.stem.split("-")[1:])
         if path.suffix == ".failed":
             skipped["failed_job"] += 1
-            return []
+            return None
         if path.suffix not in {".ready", ".running", ".reserve"}:
             continue
         job = json.loads(path.read_text())
@@ -38,11 +32,25 @@ def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=(), *, s
         if "--item" in args:
             item = args[args.index("--item") + 1]
             if item not in repos:
-                return []
+                return None
             used.add(repos[item].casefold())
         elif path.name.startswith("screen-"):
             for row in json.loads(job["packet"].split("\n", 1)[1]):
                 used.add(row["repo"].casefold())
+    return used, screened
+
+
+def plan(data, brief, jobs, candidates, slots, busy, backlog=None, done=(), *, skipped=None, available=None):
+    if skipped is None:
+        skipped = Counter()
+    if slots < 1:
+        raise ValueError("Provide the number of free agent slots")
+    if brief["warnings"] or brief["unfinished"] or not data.get("portfolio"):
+        return []
+    state = job_state(data, brief, jobs, busy, skipped)
+    if state is None:
+        return []
+    used, screened = state
 
     assignments = []
     for row in candidates:

@@ -7,7 +7,8 @@ import unittest
 from delivery import browser_proof
 from delivery.upstream_ci import attach_local_replay
 from delivery.factory_evidence import portfolio
-from delivery.factory_learning import assess_process, indexed_runs, measure, mine, pr_evidence, run_record
+from delivery.factory_learning import measure, mine, pr_evidence
+from delivery.run_index import assess_process, indexed_runs, run_record
 from delivery.factory_benchmark import cost_route
 
 

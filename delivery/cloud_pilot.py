@@ -1,6 +1,5 @@
 """Plan and apply one reviewed disposable resource with OpenTofu."""
 from datetime import datetime, timedelta, timezone
-from hashlib import sha256
 import json
 import os
 from pathlib import Path

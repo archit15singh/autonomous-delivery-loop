@@ -59,9 +59,7 @@ def assess_process(facts):
     return {"head": head, "dimensions": dimensions}
 
 
-def run_record(spec, directory):
-    """Use operator-owned receipt paths. Store hashes and observations without copying raw traces."""
-    request, source = read_receipt(spec)
+def validate_run_request(request):
     run_id, head, factory = request["id"], request["head"], request["factory_revision"]
     if (not KEY.fullmatch(run_id) or not FULL_REVISION.fullmatch(head)
             or not FULL_REVISION.fullmatch(factory)):
@@ -73,6 +71,23 @@ def run_record(spec, directory):
     pr = request.get("pr")
     if pr is not None and not PR_URL.fullmatch(pr):
         raise ValueError("expected an exact GitHub PR URL")
+    return run_id, head, factory, pr
+
+
+def run_metrics(request):
+    metrics = request.get("metrics", {})
+    for name, value in metrics.items():
+        if name not in {"wall_seconds", "tokens", "cost_usd", "human_interventions"} or (
+            value is not None and (type(value) not in (int, float) or not isfinite(value) or value < 0)
+        ):
+            raise ValueError("invalid run metric")
+    return metrics
+
+
+def run_record(spec, directory):
+    """Use operator-owned receipt paths. Store hashes and observations without copying raw traces."""
+    request, source = read_receipt(spec)
+    run_id, head, factory, pr = validate_run_request(request)
 
     receipts = {"spec": source}
     findings = {}
@@ -157,12 +172,7 @@ def run_record(spec, directory):
             path = spec.parent / request[attachment]
             with path.open("rb") as file:
                 receipts[attachment] = {"file": path.name, "sha256": file_digest(file, "sha256").hexdigest()}
-    metrics = request.get("metrics", {})
-    for name, value in metrics.items():
-        if name not in {"wall_seconds", "tokens", "cost_usd", "human_interventions"} or (
-            value is not None and (type(value) not in (int, float) or not isfinite(value) or value < 0)
-        ):
-            raise ValueError("invalid run metric")
+    metrics = run_metrics(request)
     result = {"id": run_id, "head": head, "factory_revision": factory, "pr": pr,
               "finished_at": request["finished_at"], "metrics": metrics, "outcome": outcome,
               "retries": retries, "receipts": receipts,

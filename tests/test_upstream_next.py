@@ -5,10 +5,30 @@ import json
 import unittest
 from unittest.mock import patch
 
-from delivery.upstream_next import project, read, record, select_next
+from delivery.upstream_holds import STANDING_PR_HOLD
+from delivery.upstream_next import main, write, project, read, record, select_next
 
 
 class NextStepTests(unittest.TestCase):
+    def test_standing_hold_survives_a_queue_without_hold_metadata(self):
+        with TemporaryDirectory() as root:
+            write(Path(root) / "queue.json", {"pull_requests": [{
+                "url": STANDING_PR_HOLD, "repository": "nektos/act", "tier": "active",
+                "state": "OPEN", "head": "a" * 40, "ci_action": "investigate_failure",
+            }]})
+            with patch("sys.argv", ["next", root, "next"]), patch("builtins.print") as output:
+                main()
+            output.assert_called_once_with("null")
+
+    def test_failed_write_keeps_previous_snapshot_and_removes_scratch(self):
+        with TemporaryDirectory() as root:
+            path = Path(root) / "queue.json"
+            write(path, {"old": True})
+            with self.assertRaises(TypeError):
+                write(path, {"invalid": set()})
+            self.assertEqual(list(path.parent.iterdir()), [path])
+            self.assertEqual(read(path, {}), {"old": True})
+
     @patch("delivery.upstream_next.issue_coverage")
     def test_issue_proposal_does_not_qualify_with_an_existing_pr(self, coverage):
         issue = "https://github.com/example/repo/issues/42"
