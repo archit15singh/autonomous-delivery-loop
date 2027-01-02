@@ -15,6 +15,7 @@ class RoutingTests(unittest.TestCase):
         self.fake.write_text("""#!/usr/bin/env python3
 import json, os, pathlib, sys
 args = sys.argv[1:]
+if "exec" in args: args.append(sys.stdin.read())
 data = json.dumps([args, os.getenv("ADL_RUN_ID")])
 if "exec" in args:
     pathlib.Path(args[args.index("--output-last-message")+1]).write_text(data)
@@ -61,5 +62,8 @@ else:
             args = self.route(task)
             self.assertEqual(args[args.index("--model")+1], model)
             self.assertIn(f'model_reasoning_effort="{effort}"', args)
+            guide = Path(".agents/skills/adl/references/candidate-review.md").read_text()
+            self.assertEqual(guide in args[-1], task == "review")
+            self.assertIn("Check evidence", args[-1])
             self.assertIn("--ephemeral", args)
             self.assertEqual(args[args.index("--sandbox")+1], "read-only")
