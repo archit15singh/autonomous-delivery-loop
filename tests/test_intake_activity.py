@@ -67,6 +67,11 @@ class ActivityTests(unittest.TestCase):
             self.assertEqual(fetch(["org/repo"], self.ledger, backlog), {"org/repo": {}})
             self.assertIn("comments(last:3)", api.call_args.args[0][-1])
         self.assertEqual(backlog["org/repo"][0]["body"], "input")
+        issue["updatedAt"] = "2026-12-23T09:00:00Z"
+        with patch("delivery.intake_activity.subprocess.check_output",
+                   return_value=json.dumps(dict(data=dict(r0=source)))):
+            fetch(["org/repo"], self.ledger, backlog)
+        self.assertEqual([r["updated"] for r in backlog["org/repo"]], [issue["updatedAt"]])
 
     def test_candidate_only_history_does_not_hide_independent_issues(self):
         row = self.ledger["org/repo"]
@@ -92,3 +97,70 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual(group(), ["represented"])
         del proposals["proposal:b"]
         self.assertEqual(group(), ["represented"])
+
+    def test_stalled_cursor_and_failed_batch_preserve_progress(self):
+        import json
+        import subprocess
+        from unittest.mock import patch
+
+        repos = [*self.names, "org/failure"]
+        pages = {repo: "previous" for repo in repos}
+        backlog, failed = {}, []
+
+        def read(cmd):
+            if 'name:"failure"' in cmd[-1]:
+                raise subprocess.CalledProcessError(1, cmd)
+            self.assertIn('after:"previous"', cmd[-1])
+            data = {}
+            for i, repo in enumerate(self.names):
+                info = dict(hasNextPage=i != 2, endCursor="previous" if i == 1 else "next")
+                data[f"r{i}"] = dict(nameWithOwner=repo, issues=dict(nodes=[]), pullRequests=dict(nodes=[]),
+                                     recent=dict(nodes=[], pageInfo=info))
+            return json.dumps(dict(data=data))
+
+        with patch("delivery.intake_activity.subprocess.check_output", side_effect=read):
+            result = fetch(repos, self.ledger, backlog, pages=pages, failed=failed)
+        self.assertEqual(failed, ["org/cla", "org/failure"])
+        self.assertEqual(set(result), set(repos) - set(failed))
+        self.assertEqual(pages["org/repo"], "next")
+        self.assertNotIn("other/agent", pages)
+        self.assertTrue(all(pages[r] == "previous" for r in failed))
+
+    def test_continue_only_current_eligible_sample(self):
+        import json
+        from contextlib import nullcontext
+        from datetime import datetime, timezone
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from delivery.intake_activity import main
+
+        state = Path(self.enterContext(TemporaryDirectory()))
+        (state / "pace").mkdir()
+        path = state / "pace/leads.json"
+        for key, value in [("focus", self.focus), ("coverage", self.ledger), ("engagement-holds", {})]:
+            (state / (key + ".json")).write_text(json.dumps(value))
+        sample = dict(at=datetime.now(timezone.utc).isoformat(), claim="first", repos={},
+                      pages={"org/repo": "old"})
+        path.write_text(json.dumps(sample))
+        control = dict(claimed_at="first")
+        self.enterContext(patch("delivery.campaign.owner_guard", return_value=nullcontext(control)))
+        self.enterContext(patch("delivery.pace.flow.screen", return_value=None))
+        self.enterContext(patch("builtins.print"))
+        self.enterContext(patch("sys.argv", ["intake", str(state), "--queue", "--older", "org/repo"]))
+        api = self.enterContext(patch("delivery.intake_activity.subprocess.check_output"))
+        page = dict(nodes=[], pageInfo=dict(hasNextPage=False, endCursor=None))
+        row = dict(nameWithOwner="org/repo", issues=dict(nodes=[]), pullRequests=dict(nodes=[]), recent=page)
+        api.return_value = json.dumps(dict(data=dict(r0=row)))
+        main()
+        self.assertEqual(json.loads(path.read_text()), dict(sample, pages={}, repos={"org/repo": []}, failed=[]))
+        with self.assertRaisesRegex(ValueError, "eligible continuation"):
+            main()
+        path.write_text(json.dumps(dict(sample, at="2000-01-01T00:00:00Z")))
+        with self.assertRaisesRegex(ValueError, "Refresh intake"):
+            main()
+        path.write_text(json.dumps(sample))
+        control["claimed_at"] = "second"
+        with self.assertRaisesRegex(ValueError, "Refresh intake"):
+            main()
+        api.assert_called_once()

@@ -36,15 +36,18 @@ def partition(focus, ledger, holds, proposals=None):
     return groups
 
 
-def query(repos, shared=False):
+def query(repos, shared=False, pages=None):
     extra = "bodyText authorAssociation comments(last:3){nodes{authorAssociation bodyText url}}" if shared else ""
     fields = []
     for index, repo in enumerate(repos):
         org, name = map(json.dumps, repo.split("/"))
+        after = (pages or {}).get(repo)
+        page = ",after:" + json.dumps(after) if after else ""
         fields.append(f'r{index}:repository(owner:{org},name:{name})' + """{
           nameWithOwner
           issues(first:1,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{updatedAt url title state assignees(first:1){totalCount}}}
-          recent:issues(first:10,states:[OPEN],orderBy:{field:UPDATED_AT,direction:DESC}){
+          recent:issues(first:10""" + page + """,states:[OPEN],orderBy:{field:UPDATED_AT,direction:DESC}){
+            pageInfo{hasNextPage endCursor}
             nodes{updatedAt url title state """ + extra + """
                   assignees(first:1){totalCount}
                   closedByPullRequestsReferences(first:1){totalCount} labels(first:8){nodes{name}}}
@@ -113,23 +116,55 @@ def lead(repo, issue):
                 comments=[dict(url=c["url"], text=c["bodyText"][:350]) for c in comments])
 
 
-def fetch(repos, ledger, backlog=None):
+def fresh_sample(snapshot, claim, now):
+    return (snapshot.get("claim") == claim and
+            0 <= (now - datetime.fromisoformat(snapshot["at"])).total_seconds() < 3600)
+
+
+def fetch(repos, ledger, backlog=None, *, pages=None, failed=None):
     activity = {}
     shared = backlog is not None
     size = 5 if shared else 20
 
     def read_batch(batch):
-        raw = subprocess.check_output(["gh", "api", "graphql", "-f", "query=" + query(batch, shared)])
-        return batch, json.loads(raw)
+        try:
+            raw = subprocess.check_output(["gh", "api", "graphql", "-f", "query=" + query(batch, shared, pages)])
+            response = json.loads(raw)
+            return batch, changes(batch, ledger, response), response["data"]
+        except (subprocess.CalledProcessError, ValueError):
+            if failed is None:
+                raise
+            return batch, None, None
 
     batches = [repos[i:i + size] for i in range(0, len(repos), size)]
     with ThreadPoolExecutor(max_workers=3 if shared else 1) as pool:
-        for batch, response in pool.map(read_batch, batches):
-            activity.update(changes(batch, ledger, response))
+        for batch, delta, data in pool.map(read_batch, batches):
+            if delta is None:
+                failed.extend(batch)
+                continue
+            activity.update(delta)
             if shared:
                 for i, repo in enumerate(batch):
-                    issues = response["data"][f"r{i}"]["recent"]["nodes"]
-                    backlog[repo] = [row for issue in issues if (row := lead(repo, issue))]
+                    recent = data[f"r{i}"]["recent"]
+                    if pages is not None:
+                        info = recent["pageInfo"]
+                        if info["hasNextPage"]:
+                            end = info["endCursor"]
+                            if not end or end == pages.get(repo):
+                                if failed is None:
+                                    raise ValueError(f"Non-advancing issue cursor for {repo}")
+                                failed.append(repo)
+                                del activity[repo]
+                                continue
+                            pages[repo] = end
+                        else:
+                            pages.pop(repo, None)
+                    rows = {r["issue"]: r for r in backlog.get(repo, [])}
+                    for issue in recent["nodes"]:
+                        rows.pop(issue["url"], None)
+                        if row := lead(repo, issue):
+                            rows[row["issue"]] = row
+                    backlog[repo] = list(rows.values())
     return activity
 
 
@@ -137,7 +172,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("state", type=Path)
     parser.add_argument("--queue", action="store_true", help="Queue fresh read-only issue screening under the active claim")
+    parser.add_argument("--older", nargs="+", metavar="OWNER/REPO", help="Continue the saved issue sample")
     args = parser.parse_args()
+    if args.older and not args.queue:
+        parser.error("--older requires --queue")
     ledger = json.loads((args.state / "coverage.json").read_text())
     focus = json.loads((args.state / "focus.json").read_text())
     holds = json.loads((args.state / "engagement-holds.json").read_text())
@@ -155,19 +193,34 @@ def main():
         if "tier_sizes" in portfolio:
             monitored = {r["repository"] for r in queues["discovery"] if r["tier"] == 3}
             groups["monitor"] = [r for r in repos if r in monitored]
-    backlog = {}
-    if args.queue:
+    if not args.queue:
+        activity = fetch(repos, ledger)
+    else:
         from .campaign import owner_guard
         from .pace.flow import screen
+        path = args.state / "pace" / "leads.json"
         with owner_guard(args.state) as control:
             claim = control["claimed_at"]
-    activity = fetch(repos, ledger, backlog if args.queue else None)
-    if args.queue:
+            start = datetime.now(timezone.utc)
+            original = path.read_bytes() if path.exists() else None
+            sample = dict(claim=claim, at=start.isoformat(), repos={}, pages={})
+            if args.older:
+                sample = json.loads(original or b"{}")
+                if not fresh_sample(sample, claim, start):
+                    raise ValueError("Refresh intake before continuing this sample")
+                allowed = set(sample.get("pages", {})) | set(sample.get("failed", []))
+                if not set(args.older) <= allowed.intersection(repos):
+                    raise ValueError("No eligible continuation for requested repositories")
+                repos = [repo for repo in repos if repo in args.older]
+        failed = sorted(set(sample.get("failed", [])) - set(repos))
+        activity = fetch(repos, ledger, sample["repos"], pages=sample["pages"], failed=failed)
+        groups["failed"] = sample["failed"] = failed
         with owner_guard(args.state) as control:
             if control["claimed_at"] != claim:
                 raise ValueError("Claim changed during intake")
-            record(args.state / "pace" / "leads.json",
-                   dict(claim=claim, at=datetime.now(timezone.utc).isoformat(), repos=backlog))
+            if (path.read_bytes() if path.exists() else None) != original:
+                raise ValueError("Issue sample changed during intake")
+            record(path, sample)
             groups["screen"] = screen(args.state, control, activity)
         # Keep comment bodies out of CLI output after both lanes have screened them.
         for delta in activity.values():
