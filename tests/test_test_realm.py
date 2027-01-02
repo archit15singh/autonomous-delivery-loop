@@ -80,10 +80,11 @@ class TestRealmTests(unittest.TestCase):
         self.assertEqual(repair["action"], "repair")
         self.assertEqual(repair["proof"]["evidence"], "receipt.json")
 
+    @patch("delivery.upstream_loop.inspect_commits", return_value=(CANDIDATE, 1, []))
     @patch("delivery.upstream_loop.gh_json")
     @patch("delivery.upstream_loop.subprocess.check_output", return_value="")
     @patch("delivery.upstream_loop.subprocess.run")
-    def test_new_pr_contains_the_verified_vm_evidence(self, command, remote, github):
+    def test_new_pr_contains_the_verified_vm_evidence(self, command, remote, github, check):
         url = "https://github.com/example/repo/pull/42"
         github.side_effect = [{"sha": BASE}, {}, {"state": "OPEN", "headRefOid": CANDIDATE}]
         command.return_value.stdout = url
@@ -98,6 +99,7 @@ class TestRealmTests(unittest.TestCase):
                           "head_repository": "example/repo", "base_branch": "main", "base": BASE,
                           "branch": "fix", "cwd": root, "title": "Fix the problem"}}}
             self.assertEqual(publish_branch(action)["url"], url)
+            check.assert_called_once_with(root, BASE, candidate=CANDIDATE)
             self.assertEqual(command.call_args.kwargs["input"], raw.decode())
             path.write_text("Changed")
             with self.assertRaisesRegex(ValueError, "changed after verification"):

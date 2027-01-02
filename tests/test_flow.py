@@ -49,10 +49,18 @@ class FlowTests(unittest.TestCase):
 
     def test_open_unassigned_only(self):
         issue = dict(state="OPEN", title="regression", url="https://github.com/a/b/issues/1",
-                     assignees=dict(totalCount=0))
+                     assignees=dict(totalCount=0), closedByPullRequestsReferences=dict(totalCount=0),
+                     labels=dict(nodes=[]), comments=dict(nodes=[]), updatedAt="now",
+                     bodyText="", authorAssociation="NONE")
         def rows():
-            return flow.shortlist(self.data, self.brief | dict(review=[]), {"a/b": {"issues": issue}})
+            return flow.shortlist(self.data, self.brief | dict(review=[]), {"a/b": {"recent": [issue]}})
         self.assertEqual(rows()[0]["state"], "screen")
+        self.data["coverage"][self.repo]["next_action"] = "#1 waiting"
+        self.assertFalse(rows())
+        self.data["coverage"][self.repo]["next_action"] = ""
+        issue["comments"]["nodes"] = [dict(bodyText="I am working on this")]
+        self.assertFalse(rows())
+        issue["comments"]["nodes"] = []
         issue["assignees"]["totalCount"] = 1
         self.assertFalse(rows())
         issue.update(state="CLOSED", assignees=dict(totalCount=0))
@@ -60,6 +68,8 @@ class FlowTests(unittest.TestCase):
 
     def test_screen_multiple_changes_skip_linked_and_cache_by_issue(self):
         issues = [dict(state="OPEN", title="regression", url=f"https://github.com/a/b/issues/{i}",
+                       labels=dict(nodes=[]), comments=dict(nodes=[]), updatedAt="now",
+                       bodyText="", authorAssociation="NONE",
                        assignees=dict(totalCount=0), closedByPullRequestsReferences=dict(totalCount=0))
                   for i in range(12)]
         issues[0]["closedByPullRequestsReferences"]["totalCount"] = 1

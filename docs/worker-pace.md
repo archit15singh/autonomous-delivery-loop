@@ -107,3 +107,9 @@ boundaries, excluding ambiguous matches. Utilization starts at the current
 claim while credit accounting retains the configured measurement window.
 When the queue stays empty over a minute, check for eligible work and record
 any real blocker. Avoid filling the slot with repeated analysis.
+
+When `flow next` or `flow team` returns no work, read `next_wake` and `skipped`.
+Counts cover the review list, options outside review, and for team planning
+the leads examined before filling slots. A reviewed lead becomes eligible
+again when its issue changes. Both lanes check recent comments for claims
+before screening. Verify ownership live before starting work.

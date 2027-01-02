@@ -10,6 +10,7 @@ import subprocess
 from urllib.parse import quote
 
 from . import upstream_realm_jobs
+from .contributor_check import inspect_commits
 from .github import PR_URL, gh_json
 from .revisions import FULL_REVISION
 from .upstream_actions import digest
@@ -240,6 +241,10 @@ def publish_branch(action, *, before_write=None):
     base_tip = gh_json("api", f"repos/{repo}/commits/{quote(job['base_branch'], safe='')}")["sha"]
     if base_tip != base:
         raise ValueError("Upstream base moved after candidate verification")
+
+    _, _, errors = inspect_commits(cwd, base, candidate=candidate, **job.get("contributor", {}))
+    if errors:
+        raise ValueError("Contributor preflight failed: " + "; ".join(errors))
 
     url = action["id"] if action.get("head") else None
     proof = action.get("proof", {})

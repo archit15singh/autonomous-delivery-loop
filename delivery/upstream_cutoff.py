@@ -8,6 +8,33 @@ from .github import gh_json
 from .upstream_next import read, write
 
 
+def split_search(query, count):
+    # Split inclusive GitHub intervals at second precision. Open PRs may
+    # predate the campaign, so partition those by their full creation history.
+    terms = query.split()
+    bounded = next((t for t in terms if t.startswith(("created:", "merged:")) and ".." in t), None)
+    if bounded:
+        terms.remove(bounded)
+        field, interval = bounded.split(":", 1)
+        start, end = map(datetime.fromisoformat, interval.split(".."))
+    else:
+        field = "created"
+        start = datetime(1970, 1, 1, tzinfo=timezone.utc)
+        end = datetime.now(timezone.utc).replace(microsecond=0)
+    if start >= end:
+        raise ValueError("GitHub search exceeds the limit within one second")
+    second = timedelta(seconds=1)
+    middle = start + second * ((end - start) // second // 2)
+    rows = {}
+    for lo, hi in ((start, middle), (middle + second, end)):
+        interval = "..".join(dt.strftime("%Y-%m-%dT%H:%M:%SZ") for dt in (lo, hi))
+        for row in search(" ".join(terms + [f"{field}:{interval}"])):
+            rows[row["html_url"]] = row
+    if len(rows) != count:
+        raise ValueError("GitHub search changed across intervals. Reconcile again.")
+    return rows.values()
+
+
 def search(query):
     # Keep large public campaigns within GitHub query limits. Apply the
     # exact repository allowlist locally after verifying every author page.
@@ -18,18 +45,22 @@ def search(query):
     args = ["api", "-X", "GET", "search/issues", "-f", f"q={query}", "-F", "per_page=100"]
     first = gh_json(*args)
     count = first["total_count"]
+    if first["incomplete_results"]:
+        raise ValueError("Incomplete GitHub search")
     if count > 1000:
-        raise ValueError("Split the search before relying on GitHub's 1,000-result cap")
-    pages = [first]
-    for page in range(2, (count + 99) // 100 + 1):
-        pages.append(gh_json(*args, "-F", f"page={page}"))
-    rows = {row["html_url"]: row for p in pages for row in p["items"]}
-    if len(rows) != count or any(p["incomplete_results"] or p["total_count"] != count for p in pages):
-        raise ValueError("GitHub search changed or was incomplete. Reconcile again.")
+        results = split_search(query, count)
+    else:
+        pages = [first]
+        for page in range(2, (count + 99) // 100 + 1):
+            pages.append(gh_json(*args, "-F", f"page={page}"))
+        rows = {row["html_url"]: row for p in pages for row in p["items"]}
+        if len(rows) != count or any(p["incomplete_results"] or p["total_count"] != count for p in pages):
+            raise ValueError("GitHub search changed or was incomplete. Reconcile again.")
+        results = rows.values()
     if len(scope) > 10:
-        return [r for r in rows.values()
+        return [r for r in results
                 if r["repository_url"].split("/repos/", 1)[1].casefold() in scope]
-    return rows.values()
+    return results
 
 
 def audit(focus, author, now, *, preview=False):

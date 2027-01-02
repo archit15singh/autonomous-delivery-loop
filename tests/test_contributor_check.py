@@ -47,3 +47,19 @@ class ContributorCheckTest(unittest.TestCase):
             inspect_commits(self.repo, "HEAD")
         with self.assertRaises(subprocess.CalledProcessError):
             inspect_commits(self.repo, "unknown")
+
+    def test_publisher_checks_candidate_even_when_checkout_is_signed_off(self):
+        from delivery.upstream_loop import publish_branch
+
+        base = self.git("rev-parse", "HEAD")
+        self.git("commit", "--allow-empty", "-qm", "unsigned")
+        candidate = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "--detach", base)
+        self.git("commit", "--allow-empty", "-s", "-qm", "different commit")
+        job = dict(head_repository="me/repo", branch="fix", cwd=self.repo, base=base,
+                   base_branch="main", contributor=dict(dco=True))
+        action = dict(repository="org/repo", candidate=candidate, recipe=dict(publish=job))
+        with patch("delivery.upstream_loop.gh_json", return_value={"sha": base}) as github:
+            with self.assertRaisesRegex(ValueError, "missing matching author sign-off"):
+                publish_branch(action, before_write=self.fail)
+            github.assert_called_once()

@@ -174,3 +174,28 @@ class CampaignTests(unittest.TestCase):
         self.note(fixture.PR)
         self.note(fixture.PR, "--cleanup", "None", "--result", "Already answered", "--handled", fixture.PR)
         self.assertNotIn(fixture.PR, self.call("brief", campaign=False)["options"])
+
+
+class HostStatusTests(unittest.TestCase):
+    def test_status_keeps_ownership_separate_from_goal_and_pulse(self):
+        import sqlite3
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from delivery.campaign import view
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, CODEX_HOME=str(root)))
+        control = dict(status="running", owner="fixture")
+        self.assertEqual(view(root, control)["host_status"], "unknown")
+        path = root / "goals_1.sqlite"
+        self.assertFalse(path.exists())
+        db = sqlite3.connect(path)
+        db.execute("CREATE TABLE thread_goals(thread_id, status)")
+        db.execute("INSERT INTO thread_goals VALUES ('fixture', 'usage_limited')")
+        db.commit()
+        db.close()
+        (root / "pace").mkdir()
+        write(root / "pace/pace.json", dict(at=(datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()))
+        result = view(root, control)
+        self.assertEqual((result["status"], result["host_status"]), ("running", "usage_limited"))
+        self.assertGreaterEqual(result["pace_age_seconds"], 3600)

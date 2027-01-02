@@ -7,6 +7,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import sqlite3
 import time
 from uuid import uuid4
 
@@ -115,9 +116,38 @@ def audit_ready(state, data, report, now, early):
         raise ValueError("Early completion requires fully resolved work")
 
 
+def host_status(owner):
+    """Best effort only. Goal state never grants or revokes ownership."""
+    if not owner:
+        return "unknown"
+    home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+    try:
+        db = sqlite3.connect((home / "goals_1.sqlite").absolute().as_uri() + "?mode=ro",
+                             uri=True, timeout=0.1)
+        try:
+            row = db.execute("SELECT status FROM thread_goals WHERE thread_id=?", (owner,)).fetchone()
+            return row[0] if row else "unknown"
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return "unknown"
+
+
+def age_seconds(timestamp):
+    try:
+        return int((datetime.now(timezone.utc) - datetime.fromisoformat(timestamp)).total_seconds())
+    except (ValueError, TypeError):
+        return None
+
+
 def view(state, control):
     result = {k: v for k, v in control.items() if k not in ("run_id", "signal", "ticket", "authority")}
-    result.update(state=str(state), host_status="unknown")
+    result.update(state=str(state), host_status=host_status(control.get("owner")))
+    try:
+        pulse = read(state / "pace/pace.json", {}).get("at")
+    except (ValueError, OSError, AttributeError):
+        pulse = None
+    result["pace_age_seconds"] = age_seconds(pulse)
     try:
         reviews = read(state / "linkedin/reviews.json", {})
         if (state / "queue-live-board.json").exists():
@@ -136,6 +166,7 @@ def view(state, control):
                                       if not (entry or {}).get("permalink")]
         result["gpu"] = read(state / "gpu/current.json", None)
         report = build(load(state), datetime.now(timezone.utc))
+        result["scan_age_seconds"] = age_seconds(report["observed_at"])
         result["audit_only"] = datetime.now(timezone.utc) >= datetime.fromisoformat(report["cutoff"])
         for key in ("last", "warnings", "unfinished", "cutoff", "free_bytes", "observed_at", "open_pr_owners"):
             result[key] = report[key]

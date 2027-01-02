@@ -134,7 +134,10 @@ checkout before taking action. Never select the newest directory by guesswork.
 
 For **Status**, use the read-only status command above. Report the latest
 verified result, pending work, scan warnings, free space and next check.
-Check `host_status` and verify actual goal, observer, worker and scheduler
+`status` records local ownership. `host_status` reads the owner's Codex goal
+from the local goals database in read-only mode, falling back to `unknown`.
+Check `scan_age_seconds` and `pace_age_seconds` for stale observations.
+Verify actual goal, observer, worker and scheduler
 activity separately. Mark unverified handles unknown even when local
 ownership is clear. For steering, use
 `python3 -B -m delivery.campaign steer "Prioritize existing PRs"`.
