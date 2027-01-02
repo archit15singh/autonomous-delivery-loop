@@ -263,13 +263,14 @@ The brief, activity scan and portfolio use the existing queue, discussions,
 merged learning and review history. Old queues without creation times need
 one refresh. No background service is required.
 
-- For PRs at least 72 hours old, score the share of observed open PRs with
-  a maintainer response by hour 72 and externally merged PRs merged by hour
-  72. Use recorded feedback times. Edits can make responses look late.
-  Exclude unmerged closures and incomplete discussions from this estimate.
-  A late merge with early feedback can be undercounted. This is a selection
-  signal, not an acceptance rate. At two samples it replaces the manual
-  responsiveness rating, rounded to the nearest point out of five.
+- For PRs at least 72 hours old, count a maintainer response or verified
+  external merge by hour 72. Preserve the earliest response and source in
+  merge-paths.json across edits and merges. This signal never approves a
+  revision. A late merge without a known early response needs a complete
+  discussion observed through hour 72 to count as a miss. Otherwise report
+  it as unknown. Exclude unmerged closures and incomplete open discussions.
+  At two samples replace the manual responsiveness rating with this share
+  rounded to the nearest point out of five.
 - Two open PRs each at least 72 hours old without human feedback place a
   discovery repository in cooldown until the count falls. Follow all
   existing PRs normally. Compare recent reviewed merges at equal scores.

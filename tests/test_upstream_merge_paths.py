@@ -43,7 +43,7 @@ class MergePathTests(unittest.TestCase):
             item("self", "Author", body="Our reply"),
             item("comment", "reviewer", body="Please rebase"),
             item("bot", "ci[bot]", body="Status update"),
-            item("inline", "owner", body="Try this", pull_request_review_id=1, commit_id=HEAD),
+            item("inline", "owner", created_at="2026-12-14T16:00:00Z", body="Try this", pull_request_review_id=1, commit_id=HEAD),
             item("approval", "owner", state="APPROVED", author_association="MEMBER", commit_id=HEAD),
             item("pending", "owner", state="PENDING", body="Unsubmitted"),
         ]
@@ -53,6 +53,8 @@ class MergePathTests(unittest.TestCase):
         self.assertEqual(feedback["bot"]["participant"], "bot")
         self.assertEqual(feedback["approval"]["participant"], "maintainer")
         self.assertEqual(feedback["inline"]["head"], HEAD)
+        self.assertEqual(feedback["inline"]["sent_at"], "2026-12-14T16:00:00Z")
+        self.assertEqual(feedback["inline"]["at"], STAMP)
 
     def test_merge_distance_keeps_held_work_below_eligible_review_and_merges(self):
         pending = {"url": URL, "repository": "example/repo", "tier": "backburner", "held": False,
