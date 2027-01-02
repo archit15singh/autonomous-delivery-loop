@@ -71,7 +71,7 @@ change campaign files, acquire access, spend funds or delegate further.
 | Follow-up | Current PR head, actionable review or CI evidence, smallest next step and blockers |
 | Implementation | Qualified isolated diff, base, file list, failing control, passing test and remaining risks |
 | Verification | Independent base versus candidate results at pinned revisions, boundary and negative controls, skips and logs |
-| Review | Read-only challenge of the final diff and tests by a different agent from the author. Return concrete blockers or no findings with residual risks |
+| Review | Give a different agent the [candidate review](candidate-review.md), exact SHA, diff, tests and relevant pinned source, including callers. Keep it read-only. |
 
 Use the [guarded worker](../../../../docs/worker-pace.md) for a qualified patch
 when available. Apply the same eligibility and revision checks to native

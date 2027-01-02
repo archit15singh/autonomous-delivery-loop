@@ -63,6 +63,9 @@ def main():
 
 def advise(task, packet, parser):
     model, effort = SPECIALISTS[task]
+    if task == "review":
+        guide = Path(__file__).resolve().parents[1] / ".agents/skills/adl/references/candidate-review.md"
+        packet = guide.read_text() + "\n" + packet
     with ExitStack() as stack, TemporaryDirectory() as tmp:
         call = run_codex
         if os.getenv("ADL_RUN_ID"):

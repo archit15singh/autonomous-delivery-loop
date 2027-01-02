@@ -84,6 +84,12 @@ A pause or lost claim ends your authority immediately.
 3. **Verify.** Check fork push access, workflow permissions and the complete
    incoming diff before expensive builds. Recheck before publication.
    Reproduce on the current base and test the exact candidate.
+   Give the independent [reviewer](../.agents/skills/adl/references/candidate-review.md)
+   the pinned source and tests. Keep the candidate SHA, strongest objection,
+   shortest check and disposition in the existing handoff. Resolve concrete
+   blockers and repeat affected checks on any revised candidate. Narrow
+   unsupported claims. Include the shortest check for the hardest claim in
+   the upstream template where allowed.
    Capture the producer’s exit status before trimming output. Check skips and
    cache hits against the tested inputs. Rerun the original failing behavior
    directly on the candidate and verify the live result after publication.
