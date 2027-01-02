@@ -6,6 +6,7 @@ from statistics import median
 from .run_index import entries
 from .replay_evidence import readiness_verified
 
+
 def mine(directory, *, minimum=2):
     """A cluster produces a proposal brief. Review and independent replay govern adoption."""
     if not 2 <= minimum <= 50:

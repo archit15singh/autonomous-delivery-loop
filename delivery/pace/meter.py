@@ -43,6 +43,8 @@ def session_usage(stream, start, end, thread, missing):
             payload = event.get("payload")
             if event.get("type") == "turn_context":
                 model = None
+                if not isinstance(payload["model"], str) or not payload["model"]:
+                    raise ValueError("Invalid session model")
                 model = payload["model"]
                 continue
             if not isinstance(payload, dict) or payload.get("type") != "token_count":
@@ -287,7 +289,6 @@ def measure(state, index):
 
 
 def save(here, result):
-
     with (here / "history.jsonl").open("a") as stream:
         print(json.dumps(result), file=stream)
     record(here / "metrics.json", result)
